@@ -1,0 +1,1 @@
+./onnx2ncnn hand_0625_op.onnx hand_0625_op.param hand_0625_op.bin
