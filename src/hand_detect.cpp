@@ -254,7 +254,7 @@ int handDetect::detection(const cv::Mat srcImg, std::vector<TargetBox> &dstBoxes
         
 
     // 打印耗时
-    std::cout << "Forward cost " << elapsed.count() << " ms." << std::endl;
+    //std::cout << "Forward cost " << elapsed.count() << " ms." << std::endl;
 
     std::vector<TargetBox> tmpBoxes;
     //特征图后处理

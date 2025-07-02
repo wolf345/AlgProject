@@ -8,7 +8,7 @@ int main() {
     detector.SetPowerSave(2);
     detector.SetNumThreads(1);
     
-    if (!detector.Init("../model/hand_062502_opt.param", "../model/hand_062502_opt.bin")) {
+    if (!detector.Init("../model/hand_detect_opt_0630.param", "../model/hand_detect_opt_0630s.bin")) {
         std::cerr << "模型加载失败！" << std::endl;
         return -1;
     }
