@@ -65,10 +65,14 @@ include_directories(
     ${OpenCV_INCLUDE_DIRS}
 )
 
+find_library(log-lib log)
+find_library(android-lib android)
+
 # 生成 hand_detector_api 动态库
 add_library(hand_detector_api SHARED
     src/hand_detect.cpp
     src/hand_detector_api.cpp
+    src/hand_detector_jni.cpp
 )
 
 target_link_libraries(hand_detector_api
@@ -76,13 +80,8 @@ target_link_libraries(hand_detector_api
     ${OpenCV_LIBRARIES}
     ncnn
     glslang
-    android
-    # SPIRV
-    # OGLCompiler
-    # OSDependent
-    # Threads::Threads
-    # m
-    # dl
+    ${android-lib}
+    ${log-lib}
 )
 
 
