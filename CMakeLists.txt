@@ -21,7 +21,7 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -O3")
 # endif()
 
 #set(OpenCV_DIR "../3rdparty/opencv/lib/cmake/opencv4")
-set(OpenCV_DIR "./3rdparty/opencv-mobile-4.11.0-android/sdk/native/jni/abi-arm64-v8a")
+set(OpenCV_DIR "./3rdparty/opencv-mobile-4.11.0-android/sdk/native/jni/armeabi-v7a")
 find_package(OpenCV REQUIRED)
 
 # set(Glslang_DIR "./3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib/cmake/glslang")
@@ -33,11 +33,11 @@ find_package(OpenCV REQUIRED)
 # endif()
 
 include_directories(
-    ${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/arm64-v8a/include/glslang
-    ${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/arm64-v8a/include/ncnn
+    ${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/include/glslang
+    ${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/include/ncnn
 )
 link_directories(
-    ${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/arm64-v8a/lib
+    ${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib
 )
 
 
@@ -138,7 +138,7 @@ add_custom_command(TARGET hand_detector_api POST_BUILD
 add_custom_command(TARGET hand_detector_api POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
     #${CMAKE_CURRENT_SOURCE_DIR}/../3rdparty/ncnn/lib/libncnn.so
-    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/arm64-v8a/lib/*.a
+    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib/*.a
     ${OUTPUT_DIR}
 )
 
@@ -146,10 +146,9 @@ add_custom_command(TARGET hand_detector_api POST_BUILD
 add_custom_command(TARGET hand_detector_api POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
     #${CMAKE_CURRENT_SOURCE_DIR}/../3rdparty/opencv/lib
-    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencv-mobile-4.11.0-android/sdk/native/staticlibs/arm64-v8a/*.a
+    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencv-mobile-4.11.0-android/sdk/native/staticlibs/armeabi-v7a/*.a
     ${OUTPUT_DIR}
 )
-
 # 可选：拷贝 demo、demo_api 可执行文件
 # add_custom_command(TARGET demo POST_BUILD
 #     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:demo> ${OUTPUT_DIR}

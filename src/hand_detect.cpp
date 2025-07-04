@@ -1,6 +1,8 @@
 #include <math.h>
 #include <algorithm>
 #include "hand_detect.h"
+#include <android/log.h>
+#include <gpu.h>
 
 //模型的参数配置
 handDetect::handDetect()
@@ -38,12 +40,16 @@ handDetect::handDetect()
 
     // 默认自动设置为大核
     currentPowerSave = 2;
-    setPowerSave(2);
+    //setPowerSave(2);
+
+    ncnn::create_gpu_instance();
+    __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "vulkan device count = %d", ncnn::get_gpu_count());
 }
 
 handDetect::~handDetect()
 {
     printf("Destroy handDetect Detector...\n");
+    ncnn::destroy_gpu_instance();
 }
 
 //ncnn 模型加载
@@ -56,6 +62,8 @@ int handDetect::loadModel(const char* paramPath, const char* binPath)
 
     //net.opt.num_threads = 4;
     //net.opt.use_fp16_arithmetic = true;
+    net.opt.num_threads = 2;  // <<< 添加这一行
+    net.opt.use_vulkan_compute = true; // <<< 如果你想默认开启 GPU
     net.load_param(paramPath);
     net.load_model(binPath);    
 
@@ -66,30 +74,34 @@ int handDetect::loadModel(const char* paramPath, const char* binPath)
 
 void handDetect::setNumThreads(int num_threads) {
     // 根据当前 powersave 模式限制线程数
-    int max_threads = 4;
-    if (currentPowerSave == 2) max_threads = 2; // 大核
-    else if (currentPowerSave == 1) max_threads = 4; // 小核
-    // 限制线程数
-    if (num_threads > max_threads) num_threads = max_threads;
-    if (num_threads < 1) num_threads = 1;
-    numThreads = num_threads;
-    net.opt.num_threads = num_threads;
+    // int max_threads = 4;
+    // if (currentPowerSave == 2) max_threads = 2; // 大核
+    // else if (currentPowerSave == 1) max_threads = 4; // 小核
+    //   if (net.opt.use_vulkan_compute) {
+    //     max_threads = 2;  // GPU 模式下最多使用 2 个线程
+    // }
+    // // 限制线程数
+    // if (num_threads > max_threads) num_threads = max_threads;
+    // if (num_threads < 1) num_threads = 1;
+    // numThreads = num_threads;
+    // net.opt.num_threads = num_threads;
 }
 
 void handDetect::setPowerSave(int powersave) {
-    // 只允许 1（小核）或 2（大核）
-    if (powersave != 1 && powersave != 2) {
-        printf("只允许设置小核(1)或大核(2)，已自动设置为小核\n");
-        powersave = 1;
-    }
-    currentPowerSave = powersave;
-    ncnn::set_cpu_powersave(powersave);
-    // 切换核类型时自动调整线程数到最大值
-    setNumThreads(numThreads);
+    // // 只允许 1（小核）或 2（大核）
+    // if (powersave != 1 && powersave != 2) {
+    //     printf("只允许设置小核(1)或大核(2)，已自动设置为小核\n");
+    //     powersave = 1;
+    // }
+    // currentPowerSave = powersave;
+    // ncnn::set_cpu_powersave(powersave);
+    // // 切换核类型时自动调整线程数到最大值
+    // setNumThreads(numThreads);
 }
 
 void handDetect::setUseGPU(bool use_gpu) {
-    net.opt.use_vulkan_compute = use_gpu;
+    //net.opt.use_vulkan_compute = 1;
+    //__android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "setUseGPU called: use_gpu=%d, net.opt.use_vulkan_compute=%d", use_gpu, net.opt.use_vulkan_compute);
 }
 
 float handDetect::intersection_area(const TargetBox &a, const TargetBox &b)
@@ -117,16 +129,19 @@ int handDetect::nmsHandle(std::vector<TargetBox> &tmpBoxes,
 {
     std::vector<int> picked;
     
-    sort(tmpBoxes.begin(), tmpBoxes.end(), scoreSort);
+    // sort(tmpBoxes.begin(), tmpBoxes.end(), scoreSort);
+    // for (size_t i = 0; i < tmpBoxes.size(); ++i) {
+    //     const TargetBox& box = tmpBoxes[i];
+    //     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "[NMS前] tmpBox[%zu]: x1=%f, y1=%f, x2=%f, y2=%f, score=%f, cate=%d", i, box.x1, box.y1, box.x2, box.y2, box.score, box.cate);
+    // }
 
     for (int i = 0; i < tmpBoxes.size(); i++) {
         int keep = 1;
         for (int j = 0; j < picked.size(); j++) {
-            //交集
             float inter_area = intersection_area(tmpBoxes[i], tmpBoxes[picked[j]]);
-            //并集
             float union_area = tmpBoxes[i].area() + tmpBoxes[picked[j]].area() - inter_area;
             float IoU = inter_area / union_area;
+            //__android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "NMS: i=%d, j=%d, IoU=%f, cate_i=%d, cate_j=%d", i, j, IoU, tmpBoxes[i].cate, tmpBoxes[picked[j]].cate);
 
             if(IoU > nmsThresh && tmpBoxes[i].cate == tmpBoxes[picked[j]].cate) {
                 keep = 0;
@@ -142,6 +157,10 @@ int handDetect::nmsHandle(std::vector<TargetBox> &tmpBoxes,
     for (int i = 0; i < picked.size(); i++) {
         dstBoxes.push_back(tmpBoxes[picked[i]]);
     }
+    // for (size_t i = 0; i < dstBoxes.size(); ++i) {
+    //     const TargetBox& box = dstBoxes[i];
+    //     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "[NMS后] dstBox[%zu]: x1=%f, y1=%f, x2=%f, y2=%f, score=%f, cate=%d", i, box.x1, box.y1, box.x2, box.y2, box.score, box.cate);
+    // }
 
     return 0;
 }
@@ -209,6 +228,9 @@ int handDetect::predHandle(const ncnn::Mat *out, std::vector<TargetBox> &dstBoxe
                         tmpBox.score = score;
                         tmpBox.cate = category;
 
+                        // 打印out特征值
+                       // __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "out[%d] h=%d w=%d b=%d: v0=%f v1=%f v2=%f v3=%f score=%f cate=%d", i, h, w, b, values[b*4+0], values[b*4+1], values[b*4+2], values[b*4+3], score, category);
+
                         dstBoxes.push_back(tmpBox);
                     }
                 }
@@ -221,8 +243,11 @@ int handDetect::predHandle(const ncnn::Mat *out, std::vector<TargetBox> &dstBoxe
 
 int handDetect::detection(const cv::Mat srcImg, std::vector<TargetBox> &dstBoxes, const float thresh)
 {   
-    dstBoxes.clear();
+    __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "detection1");
 
+    dstBoxes.clear();
+    
+    //cv::Mat demo_src = cv::imread("/data/data/com.lp.smsrecord/files/IMG_00008934.jpg");
     float scaleW = (float)srcImg.cols / (float)inputWidth;
     float scaleH = (float)srcImg.rows / (float)inputHeight;
     
@@ -236,22 +261,42 @@ int handDetect::detection(const cv::Mat srcImg, std::vector<TargetBox> &dstBoxes
     inputImg.substract_mean_normalize(mean_vals, norm_vals);  
 
     //creat extractor
+    __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "detection2");
     ncnn::Extractor ex = net.create_extractor();
     // ex.set_num_threads(numThreads);
-
+    __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "detection3");
     //set input tensor
     ex.input(inputName, inputImg);
-
+    __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "detection4");
     //forward
+    // ex.set_light_mode(true);
+    // ex.set_num_threads(1); // numThreads <= 4
     ncnn::Mat out[2]; 
-     auto start = std::chrono::high_resolution_clock::now();
-    ex.extract(outputName1, out[0]); //22x22
-    ex.extract(outputName2, out[1]); //11x11
+    out[0] = ncnn::Mat();
+    out[1] = ncnn::Mat();
+    __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "use_vulkan_compute=%d", net.opt.use_vulkan_compute);
+    auto start = std::chrono::high_resolution_clock::now();
+    // ex.extract(outputName1, out[0]); //22x22
+    // ex.extract(outputName2, out[1]); //11x11
+    __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "detection4");
+    //forward
+    int ret0 = ex.extract(outputName1, out[0]); //22x22
+    int ret1 = ex.extract(outputName2, out[1]); //11x11
+
+    if (ret0 != 0 || ret1 != 0) {
+        __android_log_print(ANDROID_LOG_ERROR, "HandDetectJNI", "Extract failed! ret0=%d, ret1=%d", ret0, ret1);
+        return -1;
+    }
+
+    __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "detection5");
     auto end = std::chrono::high_resolution_clock::now();
 
     // 计算耗时（毫秒）
     std::chrono::duration<double, std::milli> elapsed = end - start;
-        
+    
+    __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "forward cost %.2f ms, ret0=%d, ret1=%d", elapsed.count(), ret0, ret1);
+    __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "out[0] shape: %d x %d x %d", out[0].w, out[0].h, out[0].c);
+    __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "out[1] shape: %d x %d x %d", out[1].w, out[1].h, out[1].c);
 
     // 打印耗时
     //std::cout << "Forward cost " << elapsed.count() << " ms." << std::endl;
@@ -259,9 +304,35 @@ int handDetect::detection(const cv::Mat srcImg, std::vector<TargetBox> &dstBoxes
     std::vector<TargetBox> tmpBoxes;
     //特征图后处理
     predHandle(out, tmpBoxes, scaleW, scaleH, thresh);
-
+    __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "predHandle: tmpBoxes.size=%zu", tmpBoxes.size());
+    // for (size_t i = 0; i < tmpBoxes.size(); ++i) {
+    //     const TargetBox& box = tmpBoxes[i];
+    //     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "tmpBox[%zu]: x1=%f, y1=%f, x2=%f, y2=%f, score=%f, cate=%d", i, box.x1, box.y1, box.x2, box.y2, box.score, box.cate);
+    // }
+    
     //NMS
     nmsHandle(tmpBoxes, dstBoxes);
+    __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "nmsHandle: dstBoxes.size=%zu", dstBoxes.size());
+    // for (size_t i = 0; i < dstBoxes.size(); ++i) {
+    //     const TargetBox& box = dstBoxes[i];
+    //     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "Box[%zu]: x1=%f, y1=%f, x2=%f, y2=%f, score=%f, cate=%d", i, box.x1, box.y1, box.x2, box.y2, box.score, box.cate);
+    // }
+    
+    // // 画框并保存
+    // cv::Mat visImg = srcImg.clone();
+    // for (size_t i = 0; i < dstBoxes.size(); ++i) {
+    //     const TargetBox& box = dstBoxes[i];
+    //     cv::rectangle(visImg, cv::Point(int(box.x1+0.5f), int(box.y1+0.5f)),
+    //                   cv::Point(int(box.x2+0.5f), int(box.y2+0.5f)),
+    //                   cv::Scalar(0,255,0), 2);
+    //     char label[64];
+    //     snprintf(label, sizeof(label), "score:%.2f", box.score);
+    //     cv::putText(visImg, label, cv::Point(int(box.x1), int(box.y1)-5),
+    //                 cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,255,0), 1);
+    // }
+    
+    // cv::imwrite("/data/data/com.lp.smsrecord/files/hand_detect_result.jpg", visImg);
+    // __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "结果图片已保存: /data/data/com.lp.smsrecord/files/hand_detect_result.jpg");
     
     return 0;
 }

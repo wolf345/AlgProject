@@ -19,7 +19,10 @@ public class HandDetectorAPI {
     }
 
     public boolean init(String paramPath, String binPath) {
-        return nativeInit(nativePtr, paramPath, binPath);
+        System.out.println("HandDetectorAPI.init paramPath=" + paramPath + ", binPath=" + binPath);
+        boolean result = nativeInit(nativePtr, paramPath, binPath);
+        System.out.println("HandDetectorAPI.init result=" + result);
+        return result;
     }
 
     public void setNumThreads(int numThreads) {
