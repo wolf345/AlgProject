@@ -167,4 +167,112 @@ extern "C" {
         return jArr;
     }
 
+//NV12的byte
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_handdetect_HandDetectorAPI_nativeDetectNV12(JNIEnv* env, jobject, jlong ptr, jbyteArray nv12, jint width, jint height, jfloat thresh) {
+    auto* detector = reinterpret_cast<HandDetectorAPI*>(ptr);
+
+    __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] ptr=%p, width=%d, height=%d, thresh=%f", detector, width, height, thresh);
+
+    // 1. 获取 NV12 数据指针
+    jbyte* nv12_ptr = env->GetByteArrayElements(nv12, nullptr);
+    __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] nv12_ptr=%p, nv12 length=%d", nv12_ptr, env->GetArrayLength(nv12));
+
+    // 2. 构造 NV12 Mat
+    cv::Mat nv12_mat(height + height / 2, width, CV_8UC1, (unsigned char*)nv12_ptr);
+    __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] nv12_mat size: %d x %d", nv12_mat.cols, nv12_mat.rows);
+
+    // 3. 转为 BGR
+    cv::Mat bgr;
+    cv::cvtColor(nv12_mat, bgr, cv::COLOR_YUV2BGR_NV21);
+
+    // 顺时针旋转90°
+    cv::Mat bgr_rotated;
+    cv::rotate(bgr, bgr_rotated, cv::ROTATE_90_CLOCKWISE);
+
+    int count = 0;
+    if(count < 1)
+    {
+        count++;
+        cv::imwrite("/data/data/com.leomaster.biubiu/test_bgr.jpg", bgr);
+        cv::imwrite("/data/data/com.leomaster.biubiu/test_rotated.jpg", bgr_rotated);
+        __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] test.jpg 已保存");
+    }
+    __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] bgr size: %d x %d, channels=%d", bgr.cols, bgr.rows, bgr.channels());
+
+    // 4. 推理
+    std::vector<TargetBox> results;
+    auto time_start = std::chrono::steady_clock::now();
+    detector->Detect(bgr_rotated, results, thresh);
+    auto time_end = std::chrono::steady_clock::now();
+    double infer_ms = std::chrono::duration<double, std::milli>(time_end - time_start).count();
+    __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] infer time: %.2f ms", infer_ms);
+    __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] detect results size: %zu", results.size());
+    // for (size_t i = 0; i < results.size(); ++i) {
+    //     __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] box[%zu]: x1=%.1f y1=%.1f x2=%.1f y2=%.1f score=%.3f", i, results[i].x1, results[i].y1, results[i].x2, results[i].y2, results[i].score);
+    // }
+    if(results.size() == 0)
+    {
+        std::string filename = "/data/data/com.leomaster.biubiu/no_hand_" + std::to_string(cv::getTickCount()) + ".jpg";
+        cv::imwrite(filename, bgr_rotated);
+    }
+
+    // 5. 构造 Java TargetBox[]
+    jclass boxCls = env->FindClass("com/example/handdetect/TargetBox");
+    
+    jobjectArray jArr = env->NewObjectArray(results.size(), boxCls, nullptr);
+    jmethodID ctor = env->GetMethodID(boxCls, "<init>", "(FFFFFI)V");
+    for (size_t i = 0; i < results.size(); ++i) {
+        jobject boxObj = env->NewObject(boxCls, ctor,
+            results[i].x1, results[i].y1, results[i].x2, results[i].y2, results[i].score);
+        env->SetObjectArrayElement(jArr, i, boxObj);
+    }
+
+    // 6. 释放
+    env->ReleaseByteArrayElements(nv12, nv12_ptr, 0);
+    __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] done");
+
+    return jArr;
+}
+
+
+//RGBA的byte
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_handdetect_HandDetectorAPI_nativeDetectRGBA(JNIEnv* env, jobject, jlong ptr, jbyteArray rgba, jint width, jint height, jfloat thresh) {
+    auto* detector = reinterpret_cast<HandDetectorAPI*>(ptr);
+
+    // 1. 获取 RGBA 数据指针
+    jbyte* rgba_ptr = env->GetByteArrayElements(rgba, nullptr);
+
+    // 2. 构造 RGBA Mat
+    cv::Mat rgba_mat(height, width, CV_8UC4, (unsigned char*)rgba_ptr);
+
+    // 3. 转为 BGR
+    cv::Mat bgr;
+    cv::cvtColor(rgba_mat, bgr, cv::COLOR_RGBA2BGR);
+
+    // 4. 推理
+    std::vector<TargetBox> results;
+    auto time_start = std::chrono::steady_clock::now();
+    detector->Detect(bgr, results, thresh);
+    auto time_end = std::chrono::steady_clock::now();
+    double infer_ms = std::chrono::duration<double, std::milli>(time_end - time_start).count();
+    __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectRGBA] infer time: %.2f ms", infer_ms);
+
+    // 5. 构造 Java TargetBox[]
+    jclass boxCls = env->FindClass("com/example/handdetect/TargetBox");
+    jobjectArray jArr = env->NewObjectArray(results.size(), boxCls, nullptr);
+    jmethodID ctor = env->GetMethodID(boxCls, "<init>", "(FFFFFI)V");
+    for (size_t i = 0; i < results.size(); ++i) {
+        jobject boxObj = env->NewObject(boxCls, ctor,
+            results[i].x1, results[i].y1, results[i].x2, results[i].y2, results[i].score);
+        env->SetObjectArrayElement(jArr, i, boxObj);
+    }
+
+    // 6. 释放
+    env->ReleaseByteArrayElements(rgba, rgba_ptr, 0);
+
+    return jArr;
+}
+
 }
