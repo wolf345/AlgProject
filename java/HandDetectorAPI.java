@@ -63,4 +63,10 @@ public class HandDetectorAPI {
     //新增的接口
     private native TargetBox[] nativeDetectNV12(long ptr, byte[] nv12, int width, int height, float thresh);
     private native TargetBox[] nativeDetectRGBA(long ptr, byte[] rgba, int width, int height, float thresh);
+    
+    // 新增：设置最大补偿帧数
+    public void setMaxLost(int maxLost) {
+        nativeSetMaxLost(maxLost);
+    }
+    private static native void nativeSetMaxLost(int maxLost);
 }
