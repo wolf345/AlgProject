@@ -256,13 +256,13 @@ int handDetect::detection(const cv::Mat srcImg, std::vector<TargetBox> &dstBoxes
 
     dstBoxes.clear();
 
-    // int count = 0;
-    // if(count < 1)
-    // {
-    //     count++;
-    //     cv::imwrite("/data/data/com.leomaster.biubiu/test1.jpg", srcImg);
-    //     __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "detection test1.jpg 已保存");
-    // }
+    int count = 0;
+    if(count < 1)
+    {
+        count++;
+        cv::imwrite("/data/data/com.leomaster.biubiu/test1.jpg", srcImg);
+        __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "detection test1.jpg 已保存");
+    }
     
     //cv::Mat demo_src = cv::imread("/data/data/com.lp.smsrecord/files/IMG_00008934.jpg");
     float scaleW = (float)srcImg.cols / (float)inputWidth;

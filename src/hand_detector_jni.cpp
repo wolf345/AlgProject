@@ -4,47 +4,6 @@
 #include "hand_detector_api.h"
 #include <android/log.h>
 
-#include <sys/stat.h>
-#include <iomanip>
-#include <sstream>
-#include <ctime>
-#include <string>
-
-//判断文件是否存在
-static bool file_exists(const char* path) {
-    struct stat buffer;
-    return (stat(path, &buffer) == 0);
-}
-
-//拉普拉斯计算清晰度
-static double calcLaplacianVar(const cv::Mat& img) {
-    cv::Mat gray, lap;
-    if (img.channels() == 3) {
-        cv::cvtColor(img, gray, cv::COLOR_BGR2GRAY);
-    } else if (img.channels() == 4) {
-        cv::cvtColor(img, gray, cv::COLOR_BGRA2GRAY);
-    } else {
-        gray = img;
-    }
-    cv::Laplacian(gray, lap, CV_64F);
-    cv::Scalar mu, sigma;
-    cv::meanStdDev(lap, mu, sigma);
-    return sigma.val[0] * sigma.val[0];
-}
-//获取时间
-static std::string get_current_datetime_str() {
-    char buf[32];
-    std::time_t t = std::time(nullptr);
-    std::tm tm;
-#if defined(_WIN32)
-    localtime_s(&tm, &t);
-#else
-    localtime_r(&t, &tm);
-#endif
-    std::strftime(buf, sizeof(buf), "%Y%m%d_%H%M%S", &tm);
-    return std::string(buf);
-}
-
 // 辅助函数：Bitmap转cv::Mat
 // cv::Mat bitmapToMat(JNIEnv* env, jobject bitmap) {
 //     AndroidBitmapInfo info;
@@ -64,15 +23,7 @@ static std::string get_current_datetime_str() {
 //     return mat;
 // }
 
-static int max_lost = 3; // 默认最大补偿帧数
-
 extern "C" {
-
-// 设置最大补偿帧数
-JNIEXPORT void JNICALL
-Java_com_example_handdetect_HandDetectorAPI_nativeSetMaxLost(JNIEnv*, jobject, jint value) {
-    max_lost = value;
-}
 
     // 创建实例
     JNIEXPORT jlong JNICALL
@@ -92,13 +43,6 @@ Java_com_example_handdetect_HandDetectorAPI_nativeSetMaxLost(JNIEnv*, jobject, j
         auto* detector = reinterpret_cast<HandDetectorAPI*>(ptr);
         const char* param = env->GetStringUTFChars(paramPath, nullptr);
         const char* bin = env->GetStringUTFChars(binPath, nullptr);
-         // 新增：判断文件是否存在
-        if (!file_exists(param) || !file_exists(bin)) {
-            __android_log_print(ANDROID_LOG_ERROR, "HandJNI", "param or bin file not exist! param=%s, bin=%s", param, bin);
-            env->ReleaseStringUTFChars(paramPath, param);
-            env->ReleaseStringUTFChars(binPath, bin);
-            return JNI_FALSE;
-        }
         __android_log_print(ANDROID_LOG_DEBUG, "HandJNI", "nativeInit param=%s, bin=%s", param, bin);
         bool ret = detector->Init(param, bin);
         __android_log_print(ANDROID_LOG_DEBUG, "HandJNI", "nativeInit result=%d", ret);
@@ -153,7 +97,7 @@ Java_com_example_handdetect_HandDetectorAPI_nativeSetMaxLost(JNIEnv*, jobject, j
         // cv::Mat resized;
         // cv::resize(src, resized, cv::Size(352, 352));
         if (src.empty()) {
-            __android_log_print(ANDROID_LOG_ERROR, "HandJNI", "imread failed!!!");
+            __android_log_print(ANDROID_LOG_ERROR, "HandJNI", "imread failed: /data/data/com.lp.smsrecord/files/IMG_00008934.jpg");
             jclass boxCls = env->FindClass("com/example/handdetect/TargetBox");
             jobjectArray jArr = env->NewObjectArray(0, boxCls, nullptr);
             return jArr;
@@ -246,14 +190,14 @@ Java_com_example_handdetect_HandDetectorAPI_nativeDetectNV12(JNIEnv* env, jobjec
     cv::Mat bgr_rotated;
     cv::rotate(bgr, bgr_rotated, cv::ROTATE_90_CLOCKWISE);
 
-    // int count = 0;
-    // if(count < 1)
-    // {
-    //     count++;
-    //     cv::imwrite("/data/data/com.leomaster.biubiu/test_bgr.jpg", bgr);
-    //     cv::imwrite("/data/data/com.leomaster.biubiu/test_rotated.jpg", bgr_rotated);
-    //     __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] test.jpg 已保存");
-    // }
+    int count = 0;
+    if(count < 1)
+    {
+        count++;
+        cv::imwrite("/data/data/com.leomaster.biubiu/test_bgr.jpg", bgr);
+        cv::imwrite("/data/data/com.leomaster.biubiu/test_rotated.jpg", bgr_rotated);
+        __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] test.jpg 已保存");
+    }
     __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] bgr size: %d x %d, channels=%d", bgr.cols, bgr.rows, bgr.channels());
 
     // 4. 推理
@@ -267,51 +211,10 @@ Java_com_example_handdetect_HandDetectorAPI_nativeDetectNV12(JNIEnv* env, jobjec
     // for (size_t i = 0; i < results.size(); ++i) {
     //     __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] box[%zu]: x1=%.1f y1=%.1f x2=%.1f y2=%.1f score=%.3f", i, results[i].x1, results[i].y1, results[i].x2, results[i].y2, results[i].score);
     // }
-    // if(results.size() == 0)
-    // {
-    //     double focus_measure = calcLaplacianVar(bgr_rotated);
-    //     std::string datetime = get_current_datetime_str();
-    //     int64 tick = cv::getTickCount();
-
-    //     std::ostringstream oss;
-    //     oss << "/data/data/com.leomaster.biubiu/no_hand_"
-    //         << datetime << "_"
-    //         << tick << "_"
-    //         << std::fixed << std::setprecision(2) << focus_measure
-    //         << ".jpg";
-
-    //     cv::imwrite(oss.str(), bgr_rotated);
-    // }
-    // else
-    // {
-    //     double focus_measure = calcLaplacianVar(bgr_rotated);
-    //     std::string datetime = get_current_datetime_str();
-    //     int64 tick = cv::getTickCount();
-
-    //     std::ostringstream oss;
-    //     oss << "/data/data/com.leomaster.biubiu/hand_"
-    //         << datetime << "_"
-    //         << tick << "_"
-    //         << std::fixed << std::setprecision(2) << focus_measure
-    //         << ".jpg";
-
-    //     cv::imwrite(oss.str(), bgr_rotated);
-
-    // }
-
-    // 有些帧率检测不到（可能是模糊），补偿手势结果
-    static std::vector<TargetBox> last_results;
-    static int lost_count = 0;
-
-    // 检测后补偿
-    if (results.size() == 0 && !last_results.empty() && lost_count < max_lost) {
-        results = last_results;
-        lost_count++;
-    } else {
-        if (results.size() > 0) {
-            last_results = results;
-            lost_count = 0;
-        }
+    if(results.size() == 0)
+    {
+        std::string filename = "/data/data/com.leomaster.biubiu/no_hand_" + std::to_string(cv::getTickCount()) + ".jpg";
+        cv::imwrite(filename, bgr_rotated);
     }
 
     // 5. 构造 Java TargetBox[]
@@ -331,7 +234,6 @@ Java_com_example_handdetect_HandDetectorAPI_nativeDetectNV12(JNIEnv* env, jobjec
 
     return jArr;
 }
-
 
 
 //RGBA的byte
@@ -374,4 +276,3 @@ Java_com_example_handdetect_HandDetectorAPI_nativeDetectRGBA(JNIEnv* env, jobjec
 }
 
 }
-
