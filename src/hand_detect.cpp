@@ -1,7 +1,9 @@
 #include <math.h>
 #include <algorithm>
 #include "hand_detect.h"
+#ifdef ANDROID_PLATFORM
 #include <android/log.h>
+#endif
 #include <gpu.h>
 
 //模型的参数配置
@@ -42,14 +44,19 @@ handDetect::handDetect()
     currentPowerSave = 2;
     //setPowerSave(2);
 
+    
+#ifdef ANDROID_PLATFORM
     ncnn::create_gpu_instance();
     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "vulkan device count = %d", ncnn::get_gpu_count());
+#endif
 }
 
 handDetect::~handDetect()
 {
     printf("Destroy handDetect Detector...\n");
+#ifdef ANDROID_PLATFORM
     ncnn::destroy_gpu_instance();
+#endif
 }
 
 //ncnn 模型加载
@@ -243,7 +250,9 @@ int handDetect::predHandle(const ncnn::Mat *out, std::vector<TargetBox> &dstBoxe
 
 int handDetect::detection(const cv::Mat srcImg, std::vector<TargetBox> &dstBoxes, const float thresh)
 {   
+#ifdef ANDROID_PLATFORM
     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "detection1");
+#endif
 
     dstBoxes.clear();
 
@@ -269,42 +278,62 @@ int handDetect::detection(const cv::Mat srcImg, std::vector<TargetBox> &dstBoxes
     inputImg.substract_mean_normalize(mean_vals, norm_vals);  
 
     //creat extractor
+#ifdef ANDROID_PLATFORM
     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "detection2");
+#endif
     ncnn::Extractor ex = net.create_extractor();
     // ex.set_num_threads(numThreads);
+#ifdef ANDROID_PLATFORM
     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "detection3");
+#endif
     //set input tensor
     ex.input(inputName, inputImg);
+#ifdef ANDROID_PLATFORM
     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "detection4");
+#endif
     //forward
     // ex.set_light_mode(true);
     // ex.set_num_threads(1); // numThreads <= 4
     ncnn::Mat out[2]; 
     out[0] = ncnn::Mat();
     out[1] = ncnn::Mat();
+#ifdef ANDROID_PLATFORM
     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "use_vulkan_compute=%d", net.opt.use_vulkan_compute);
+#endif
     auto start = std::chrono::high_resolution_clock::now();
     // ex.extract(outputName1, out[0]); //22x22
     // ex.extract(outputName2, out[1]); //11x11
+#ifdef ANDROID_PLATFORM
     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "detection4");
+#endif
     //forward
     int ret0 = ex.extract(outputName1, out[0]); //22x22
     int ret1 = ex.extract(outputName2, out[1]); //11x11
 
     if (ret0 != 0 || ret1 != 0) {
+        #ifdef ANDROID_PLATFORM
         __android_log_print(ANDROID_LOG_ERROR, "HandDetectJNI", "Extract failed! ret0=%d, ret1=%d", ret0, ret1);
+        #endif
         return -1;
     }
 
+#ifdef ANDROID_PLATFORM
     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "detection5");
+#endif
     auto end = std::chrono::high_resolution_clock::now();
 
     // 计算耗时（毫秒）
     std::chrono::duration<double, std::milli> elapsed = end - start;
     
+#ifdef ANDROID_PLATFORM
     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "forward cost %.2f ms, ret0=%d, ret1=%d", elapsed.count(), ret0, ret1);
+#endif
+#ifdef ANDROID_PLATFORM
     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "out[0] shape: %d x %d x %d", out[0].w, out[0].h, out[0].c);
+#endif
+#ifdef ANDROID_PLATFORM
     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "out[1] shape: %d x %d x %d", out[1].w, out[1].h, out[1].c);
+#endif
 
     // 打印耗时
     //std::cout << "Forward cost " << elapsed.count() << " ms." << std::endl;
@@ -312,7 +341,9 @@ int handDetect::detection(const cv::Mat srcImg, std::vector<TargetBox> &dstBoxes
     std::vector<TargetBox> tmpBoxes;
     //特征图后处理
     predHandle(out, tmpBoxes, scaleW, scaleH, thresh);
+#ifdef ANDROID_PLATFORM
     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "predHandle: tmpBoxes.size=%zu", tmpBoxes.size());
+#endif
     // for (size_t i = 0; i < tmpBoxes.size(); ++i) {
     //     const TargetBox& box = tmpBoxes[i];
     //     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "tmpBox[%zu]: x1=%f, y1=%f, x2=%f, y2=%f, score=%f, cate=%d", i, box.x1, box.y1, box.x2, box.y2, box.score, box.cate);
@@ -320,7 +351,9 @@ int handDetect::detection(const cv::Mat srcImg, std::vector<TargetBox> &dstBoxes
     
     //NMS
     nmsHandle(tmpBoxes, dstBoxes);
+#ifdef ANDROID_PLATFORM
     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "nmsHandle: dstBoxes.size=%zu", dstBoxes.size());
+#endif
     // for (size_t i = 0; i < dstBoxes.size(); ++i) {
     //     const TargetBox& box = dstBoxes[i];
     //     __android_log_print(ANDROID_LOG_DEBUG, "HandDetectJNI", "Box[%zu]: x1=%f, y1=%f, x2=%f, y2=%f, score=%f, cate=%d", i, box.x1, box.y1, box.x2, box.y2, box.score, box.cate);

@@ -20,9 +20,22 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -O3")
 #     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${OpenMP_EXE_LINKER_FLAGS}")
 # endif()
 
-#set(OpenCV_DIR "../3rdparty/opencv/lib/cmake/opencv4")
-set(OpenCV_DIR "./3rdparty/opencv-mobile-4.11.0-android/sdk/native/jni/armeabi-v7a")
+option(BUILD_FOR_ANDROID "Build for Android platform" OFF)
+
+if(BUILD_FOR_ANDROID)
+    message(STATUS "==> Build for Android")
+    set(OpenCV_DIR "${CMAKE_SOURCE_DIR}/3rdparty/opencv-mobile-4.11.0-android/sdk/native/jni/armeabi-v7a")
+    set(NCNN_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/include/ncnn")
+    set(NCNN_LIB_DIR "${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib")
+else()
+    message(STATUS "==> Build for x86/PC")
+    set(OpenCV_DIR "${CMAKE_SOURCE_DIR}/3rdparty/opencv_x86/lib/cmake/opencv4")
+    set(NCNN_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/3rdparty/ncnn_x86/include/ncnn")
+    set(NCNN_LIB_DIR "${CMAKE_SOURCE_DIR}/3rdparty/ncnn_x86/lib")
+endif()
+
 find_package(OpenCV REQUIRED)
+message(${NCNN_LIB_DIR})
 
 # set(Glslang_DIR "./3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib/cmake/glslang")
 # find_package(Glslang REQUIRED)
@@ -32,13 +45,13 @@ find_package(OpenCV REQUIRED)
 #     message("Glslang FOUND ")
 # endif()
 
-include_directories(
-    ${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/include/glslang
-    ${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/include/ncnn
-)
-link_directories(
-    ${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib
-)
+# include_directories(
+#     ${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/include/glslang
+#     ${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/include/ncnn
+# )
+# link_directories(
+#     ${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib
+# )
 
 
 
@@ -63,92 +76,169 @@ include_directories(
     # ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/include/ncnn
     # &{CMAKE_CURRENT_BINARY_DIR}/3rdpartyncnn-20250503-android-vulkan/armeabi-v7a/include/glslang
     ${OpenCV_INCLUDE_DIRS}
+    ${NCNN_INCLUDE_DIR}
 )
 
-find_library(log-lib log)
-find_library(android-lib android)
+if(BUILD_FOR_ANDROID)
+    find_library(log-lib log)
+    find_library(android-lib android)
+    set(EXTRA_LIBS glslang ncnn ${android-lib} ${log-lib})
+else()
+    set(EXTRA_LIBS ncnn)  # x86 下如果有 glslang 也可以加上
+endif()
 
-# 生成 hand_detector_api 动态库
-add_library(hand_detector_api SHARED
-    src/hand_detect.cpp
-    src/hand_detector_api.cpp
-    src/hand_detector_jni.cpp
-)
+if(BUILD_FOR_ANDROID)
+    add_definitions(-DANDROID_PLATFORM)
+endif()
 
-target_link_libraries(hand_detector_api
-    PRIVATE
-    ${OpenCV_LIBRARIES}
-    ncnn
-    glslang
-    ${android-lib}
-    ${log-lib}
-)
+link_directories(${NCNN_LIB_DIR})
 
+if(NOT BUILD_FOR_ANDROID)
+    find_package(OpenMP REQUIRED)
+    if(OpenMP_CXX_FOUND)
+        message(STATUS "✅ OpenMP FOUND")
+        set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${OpenMP_C_FLAGS}")
+        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${OpenMP_CXX_FLAGS}")
+        set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${OpenMP_EXE_LINKER_FLAGS}")
+    endif()
+endif()
 
-# 生成可以执行文件
-# 添加可执行文件
-add_executable(demo
-    demo.cpp
-    # src/hand_detect.cpp
-    # src/hand_detector_api.cpp
-)
+if(BUILD_FOR_ANDROID)
+    add_library(hand_detector_api SHARED
+        src/hand_detect.cpp
+        src/hand_detector_api.cpp
+        src/hand_detector_jni.cpp
+    )
+else()
+    add_library(hand_detector_api SHARED
+        src/hand_detect.cpp
+        src/hand_detector_api.cpp
+        # 不包含 hand_detector_jni.cpp
+        src/jitterfilter.cpp
+        src/person_detetct_rtm.cpp
+        src/person_pose_rtm.cpp
+        src/pose_detect_api.cpp
+    )
+endif()
 
-# 链接库：OpenCV + OpenMP + 手动链接本地 libncnn.so
-target_link_libraries(demo
-    PRIVATE
-    hand_detector_api
-    ${OpenCV_LIBRARIES}
-    ncnn
-    # Threads::Threads
-    # m
-    # dl
-)
+# target_link_libraries(hand_detector_api
+#     PRIVATE
+#     ${OpenCV_LIBRARIES}
+#     ${EXTRA_LIBS}
+# )
+if(NOT BUILD_FOR_ANDROID)
+    target_link_libraries(hand_detector_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+        OpenMP::OpenMP_CXX
+    )
+else()
+    target_link_libraries(hand_detector_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+    )
+endif()
 
+if(BUILD_FOR_ANDROID)
+    # 只编译 hand_detector_api
+    # add_library(hand_detector_api SHARED
+    #     src/hand_detect.cpp
+    #     src/hand_detector_api.cpp
+    #     src/hand_detector_jni.cpp
+    # )
+    # target_link_libraries(hand_detector_api
+    #     PRIVATE
+    #     ${OpenCV_LIBRARIES}
+    #     ${EXTRA_LIBS}
+    # )
+else()
+    # 只编译 demo 和 demo_api
+    add_executable(hand_demo
+        workspace/hand_demo.cpp
+        # src/hand_detect.cpp
+        # src/hand_detector_api.cpp
+    )
+    target_link_libraries(hand_demo
+        PRIVATE
+        hand_detector_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        # 其他PC需要的库
+    )
 
+    add_executable(hand_demo_api
+        workspace/hand_demo_api.cpp
+        # src/hand_detect.cpp
+        # src/hand_detector_api.cpp
+    )
+    target_link_libraries(hand_demo_api
+        PRIVATE
+        hand_detector_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        # 其他PC需要的库
+    )
 
-add_executable(demo_api
-    demo_api.cpp
-    # src/hand_detect.cpp
-    # src/hand_detector_api.cpp
-)
+    add_executable(pose_main
+        workspace/pose_main.cpp
+        # src/hand_detect.cpp
+        # src/hand_detector_api.cpp
+    )
+    target_link_libraries(pose_main
+        PRIVATE
+        hand_detector_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        # 其他PC需要的库
+    )
 
-# 链接库：OpenCV + OpenMP + 手动链接本地 libncnn.so
-target_link_libraries(demo_api
-    PRIVATE
-    hand_detector_api
-    ${OpenCV_LIBRARIES}
-    ncnn
-    # Threads::Threads
-    # m
-    # dl
-)
-
+endif()
 
 
 # 设置输出目录
 set(OUTPUT_DIR ${CMAKE_BINARY_DIR}/output)
 file(MAKE_DIRECTORY ${OUTPUT_DIR})
 
-# 拷贝 hand_detector_api.so
-add_custom_command(TARGET hand_detector_api POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:hand_detector_api> ${OUTPUT_DIR}
-)
+if(BUILD_FOR_ANDROID)
+    # 拷贝 hand_detector_api.so
+    add_custom_command(TARGET hand_detector_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:hand_detector_api> ${OUTPUT_DIR}
+    )
+    # 拷贝 ncnn 静态库
+    add_custom_command(TARGET hand_detector_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib/*.a
+        ${OUTPUT_DIR}
+    )
+    # 拷贝 OpenCV 静态库
+    add_custom_command(TARGET hand_detector_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencv-mobile-4.11.0-android/sdk/native/staticlibs/armeabi-v7a/*.a
+        ${OUTPUT_DIR}
+    )
+else()
+    # 拷贝 hand_detector_api.so
+    add_custom_command(TARGET hand_detector_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:hand_detector_api> ${OUTPUT_DIR}
+    )
+    # 拷贝 ncnn x86 库（假设为 .so 或 .a，按实际情况修改）
+    add_custom_command(TARGET hand_detector_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
+        ${OUTPUT_DIR}
+    )
+    file(GLOB OPENCV_SO_FILES "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencvx86/lib/*.so*")
+    if(OPENCV_SO_FILES)
+        add_custom_command(TARGET hand_detector_api POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${OPENCV_SO_FILES}
+            ${OUTPUT_DIR}
+        )
+    endif()
+endif()
 
-# 拷贝 ncnn so
-add_custom_command(TARGET hand_detector_api POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    #${CMAKE_CURRENT_SOURCE_DIR}/../3rdparty/ncnn/lib/libncnn.so
-    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib/*.a
-    ${OUTPUT_DIR}
-)
-
-# 拷贝 OpenCV so（自动查找 OpenCV 所有依赖的 so 并拷贝）
-add_custom_command(TARGET hand_detector_api POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    #${CMAKE_CURRENT_SOURCE_DIR}/../3rdparty/opencv/lib
-    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencv-mobile-4.11.0-android/sdk/native/staticlibs/armeabi-v7a/*.a
-    ${OUTPUT_DIR}
-)
 # 可选：拷贝 demo、demo_api 可执行文件
 # add_custom_command(TARGET demo POST_BUILD
 #     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:demo> ${OUTPUT_DIR}
