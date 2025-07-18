@@ -4,6 +4,7 @@
 #include <opencv2/imgproc/imgproc.hpp>
 
 #include "cpu.h"
+#include <iostream>
 
 static float intersection_area(const Object &a, const Object &b)
 {
@@ -159,7 +160,7 @@ int PersonDetectRtm::load(const char *parampath, const char *modelpath, const in
     personDetectRtmNet.opt = ncnn::Option();
 
 #if NCNN_VULKAN
-    yolo.opt.use_vulkan_compute = use_gpu;
+    personDetectRtmNet.opt.use_vulkan_compute = use_gpu;
 #endif
 
     personDetectRtmNet.opt.num_threads = 2;//= ncnn::get_big_cpu_count();

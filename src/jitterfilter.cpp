@@ -1,7 +1,3 @@
-//
-// Created by ZhangGe on 2022/10/1.
-//
-
 #include "jitterfilter.h"
 
 LowPassFilter::LowPassFilter() {
@@ -27,7 +23,6 @@ float get_alpha(float rate=30, float cutoff=1) {
     float te = 1 / rate;
     return te / (te + tau);
 }
-
 //OneEuroFilter::OneEuroFilter(float freq_, float min_cutoff_, float beta_, float d_cutoff_) : x_filter(), dx_filter()
 OneEuroFilter::OneEuroFilter() : x_filter(), dx_filter()
 {
@@ -39,6 +34,11 @@ OneEuroFilter::OneEuroFilter() : x_filter(), dx_filter()
     prev_x = 0;
 }
 
+/*
+@Yt = AXt +(1-A)Y(t-1)
+@Y(t-1):上次输出
+@A为平滑系数，（0-1,越大越灵敏，越小越平滑）
+*/
 float OneEuroFilter::filter(float x) {
     dx = (x - prev_x) * freq;
     float dx_smoothed = dx_filter.filter(dx, get_alpha(freq, d_cutoff));

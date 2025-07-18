@@ -105,15 +105,24 @@ endif()
 
 if(BUILD_FOR_ANDROID)
     add_library(hand_detector_api SHARED
+        #hand
         src/hand_detect.cpp
         src/hand_detector_api.cpp
         src/hand_detector_jni.cpp
+        #pose
+        src/jitterfilter.cpp
+        src/person_detetct_rtm.cpp
+        src/person_pose_rtm.cpp
+        src/pose_detect_api.cpp
+        src/pose_detect_jni.cpp
     )
 else()
     add_library(hand_detector_api SHARED
+        #hand
         src/hand_detect.cpp
         src/hand_detector_api.cpp
         # 不包含 hand_detector_jni.cpp
+        #pose
         src/jitterfilter.cpp
         src/person_detetct_rtm.cpp
         src/person_pose_rtm.cpp

@@ -66,6 +66,7 @@ PersonPoseRtm::PersonPoseRtm()
 {
     blob_pool_allocator.set_size_compare_ratio(0.f);
     workspace_pool_allocator.set_size_compare_ratio(0.f);
+    
 }
 
 int PersonPoseRtm::load(const char *parampath, const char *modelpath, const int *target_size, const float *_mean_vals, const float *_norm_vals, bool use_gpu)
@@ -80,7 +81,7 @@ int PersonPoseRtm::load(const char *parampath, const char *modelpath, const int 
     personPoseRtmNet.opt = ncnn::Option();
 
 #if NCNN_VULKAN
-    yolo.opt.use_vulkan_compute = use_gpu;
+    personPoseRtmNet.opt.use_vulkan_compute = use_gpu;
 #endif
 
     personPoseRtmNet.opt.num_threads = 2;//ncnn::get_big_cpu_count();
@@ -155,7 +156,7 @@ std::pair<cv::Mat, cv::Mat> PersonPoseRtm::preprocess(const cv::Mat& input_image
 	// affine transform
 	cv::Mat affine_image;
 	cv::warpAffine(input_mat_copy, affine_image, affine_transform, cv::Size(192, 256), cv::INTER_LINEAR);
-	// cv::imwrite("affine_img.jpg", affine_image);
+	//cv::imwrite("affine_img.jpg", affine_image);
 
 	result_pair = std::make_pair(affine_image, affine_transform_reverse);
 
@@ -164,15 +165,22 @@ std::pair<cv::Mat, cv::Mat> PersonPoseRtm::preprocess(const cv::Mat& input_image
 
 void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<keypoint> &points)
 {   
+	//cv::imwrite("result_person.jpg", bgr);
     int w = bgr.cols;
     int h = bgr.rows;
     // cv::Rect bbox(0, 0, w, h);
+    // 画检测框并保存调试图片
+    cv::Mat bgr_with_box = bgr.clone();
+    cv::rectangle(bgr_with_box, bbox, cv::Scalar(0, 0, 255), 2);
+    cv::imwrite("debug_bbox.jpg", bgr_with_box);
+	
     std::pair<cv::Mat, cv::Mat> crop_result_pair = preprocess(bgr, bbox); // crop_mat and affine_transform_reverse
 
     cv::Mat crop_mat = crop_result_pair.first;
 	cv::Mat affine_transform_reverse = crop_result_pair.second;
     // std::cout << crop_mat.size << std::endl;
 
+    std::cout << "net_w: " << net_w << ", net_h: " << net_h << std::endl;
     ncnn::Mat in = ncnn::Mat::from_pixels(crop_mat.data, ncnn::Mat::PIXEL_BGR, net_w, net_h);
 
     in.substract_mean_normalize(mean_vals, norm_vals);
@@ -223,19 +231,35 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
 		cv::Mat origin_point_Mat = cv::Mat::ones(3, 1, CV_64FC1);
 		origin_point_Mat.at<double>(0, 0) = points[i].x;
 		origin_point_Mat.at<double>(1, 0) = points[i].y;
+        std::cout << "[反变换前] point[" << i << "]: x=" << points[i].x << ", y=" << points[i].y << std::endl;
+        std::cout << "origin_point_Mat: " << origin_point_Mat << std::endl;
 
 		cv::Mat temp_result_mat = affine_transform_reverse * origin_point_Mat;
+        std::cout << "affine_transform_reverse: " << affine_transform_reverse << std::endl;
+        std::cout << "temp_result_mat: " << temp_result_mat << std::endl;
 
 		points[i].x = temp_result_mat.at<double>(0, 0);
 		points[i].y = temp_result_mat.at<double>(1, 0);
+        std::cout << "[反变换后] point[" << i << "]: x=" << points[i].x << ", y=" << points[i].y << std::endl;
 	}
 
-        // filter joint jitter
-    for (int i = 0; i < num_joints; ++i)
-    {
-        points[i].y = joint_filters.filters[i].first.filter(points[i].y);
-        points[i].x = joint_filters.filters[i].second.filter(points[i].x);
-    }
+  
+    //滤波函数，平滑跳动
+	for (int i = 0; i < num_joints; ++i)
+	{
+		double before_y = points[i].y;
+		double before_x = points[i].x;
+		points[i].y = joint_filters.filters[i].first.filter(points[i].y);
+		points[i].x = joint_filters.filters[i].second.filter(points[i].x);
+		std::cout << "[滤波] joint[" << i << "]: before_y=" << before_y << ", after_y=" << points[i].y << ", before_x=" << before_x << ", after_x=" << points[i].x << std::endl;
+	}
+
+  
+
+	// cv::circle(orig_with_kps, cv::Point(orig_with_kps.cols/2, orig_with_kps.rows/2), 10, cv::Scalar(0,255,0), -1);
+  	// cv::imwrite("test_center.jpg", orig_with_kps);
+
+    // 
 }
 
 int PersonPoseRtm::draw(cv::Mat &bgr, std::vector<keypoint> &points)

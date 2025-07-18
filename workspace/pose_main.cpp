@@ -66,12 +66,33 @@ int image_demo(PoseDetectAPI &pose_api, const char *imagepath)
     double pre_time = (pre_end - pre_start) / cv::getTickFrequency();
     std::cout << "cost time: " << pre_time * 1000 << " ms" << std::endl;
     std::cout << "FPS: " << (1.0 / pre_time) << std::endl;
-    // 绘制所有检测框和关键点
+    const int num_joints = 18;
+    int skele_index[][2] = {
+        {0, 1}, {0, 2}, {1, 3}, {2, 4}, {0, 5}, {0, 6}, {5, 6}, {5, 7}, {7, 9},
+        {6, 8}, {8, 10}, {11, 12}, {5, 11}, {11, 13}, {13, 15}, {6, 12}, {12, 14}, {14, 16}
+    };
+    int color_index[][3] = {
+        {255, 0, 0}, {0, 0, 255}, {255, 0, 0}, {0, 0, 255}, {255, 0, 0}, {0, 0, 255},
+        {0, 255, 0}, {255, 0, 0}, {255, 0, 0}, {0, 0, 255}, {0, 0, 255}, {0, 255, 0},
+        {255, 0, 0}, {255, 0, 0}, {255, 0, 0}, {0, 0, 255}, {0, 0, 255}, {0, 0, 255}
+    };
     for (size_t i = 0; i < objects.size(); ++i) {
         cv::rectangle(image, objects[i].rect, cv::Scalar(0,255,0), 2);
-        for (const auto& pt : all_points[i]) {
-            if (pt.score > 0.1)
-                cv::circle(image, cv::Point(pt.x, pt.y), 3, cv::Scalar(100,255,150), -1);
+        // 画骨架线
+        for (int j = 0; j < num_joints; j++) {
+            int idx1 = skele_index[j][0];
+            int idx2 = skele_index[j][1];
+            if (all_points[i][idx1].score > 0.1 && all_points[i][idx2].score > 0.1) {
+                cv::line(image,
+                         cv::Point(int(all_points[i][idx1].x+0.5f), int(all_points[i][idx1].y+0.5f)),
+                         cv::Point(int(all_points[i][idx2].x+0.5f), int(all_points[i][idx2].y+0.5f)),
+                         cv::Scalar(color_index[j][0], color_index[j][1], color_index[j][2]), 2);
+            }
+        }
+        // 画关键点
+        for (int j = 0; j < num_joints; j++) {
+            if (all_points[i][j].score > 0.1)
+                cv::circle(image, cv::Point(int(all_points[i][j].x+0.5f), int(all_points[i][j].y+0.5f)), 3, cv::Scalar(100,255,150), -1);
         }
     }
     cv::imwrite("./pose-result.png", image);
@@ -120,7 +141,7 @@ int webcam_demo(PoseDetectAPI &pose_api, int cam_id)
             cv::rectangle(bgr, objects[i].rect, cv::Scalar(0,255,0), 2);
             for (const auto& pt : all_points[i]) {
                 if (pt.score > 0.1)
-                    cv::circle(bgr, cv::Point(pt.x, pt.y), 3, cv::Scalar(100,255,150), -1);
+                    cv::circle(bgr, cv::Point(int(pt.x+0.5f), int(pt.y+0.5f)), 3, cv::Scalar(100,255,150), -1);
             }
         }
         // 显示跳跃次数
@@ -144,7 +165,7 @@ int main(int argc, char **argv)
     PoseDetectAPI pose_api;
     pose_api.set_use_gpu(true);
     pose_api.init("../models/rtmdet-nano.param", "../models/rtmdet-nano.bin", 
-                    "../models/rtmpose-s.param", "../models/rtmpose-s.bin");
+                    "../models/rtmpose-t.param", "../models/rtmpose-t.bin");
     
     switch (atoi(argv[1]))
     {
@@ -157,7 +178,7 @@ int main(int argc, char **argv)
         case 1:
         {
             const char *image_path = argv[2];
-            int count = 1;
+            int count = 2;
             while(count--)
             {
                 image_demo(pose_api, image_path);
