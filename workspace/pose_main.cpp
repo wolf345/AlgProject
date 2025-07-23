@@ -164,8 +164,8 @@ int main(int argc, char **argv)
     }
     PoseDetectAPI pose_api;
     pose_api.set_use_gpu(true);
-    pose_api.init("../models/rtmdet-nano.param", "../models/rtmdet-nano.bin", 
-                    "../models/rtmpose-t.param", "../models/rtmpose-t.bin");
+    pose_api.init("../models/person-det-nano.param", "../models/person-det-nano.bin", 
+                    "../models/person-pose-s.param", "../models/person-pose-s.bin");
     
     switch (atoi(argv[1]))
     {
@@ -178,7 +178,7 @@ int main(int argc, char **argv)
         case 1:
         {
             const char *image_path = argv[2];
-            int count = 2;
+            int count = 200;
             while(count--)
             {
                 image_demo(pose_api, image_path);

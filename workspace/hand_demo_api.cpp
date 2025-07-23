@@ -8,12 +8,12 @@ int main() {
     detector.SetPowerSave(2);
     detector.SetNumThreads(1);
     
-    if (!detector.Init("../model/hand_detect_opt_0630.param", "../model/hand_detect_opt_0630.bin")) {
+    if (!detector.Init("../models/hand_detect_opt_0630.param", "../models/hand_detect_opt_0630.bin")) {
         std::cerr << "模型加载失败！" << std::endl;
         return -1;
     }
 
-    cv::Mat img = cv::imread("../demo_dataset/IMG_00008968.jpg");
+    cv::Mat img = cv::imread("../workspace/datasets/0a00b8b7-ea31-4288-a70c-d1e852be3167.jpg");
     if (img.empty()) {
         std::cerr << "图片读取失败！" << std::endl;
         return -1;

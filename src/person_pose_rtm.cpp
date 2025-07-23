@@ -64,6 +64,7 @@ static cv::Mat GetAffineTransform(float center_x, float center_y, float scale_wi
 
 PersonPoseRtm::PersonPoseRtm()
 {
+	num_threads = 4;
     blob_pool_allocator.set_size_compare_ratio(0.f);
     workspace_pool_allocator.set_size_compare_ratio(0.f);
 #ifdef ANDROID_PLATFORM
@@ -85,7 +86,7 @@ int PersonPoseRtm::load(const char *parampath, const char *modelpath, const int 
     // workspace_pool_allocator.clear();
 
     ncnn::set_cpu_powersave(2);
-    ncnn::set_omp_num_threads(2);
+    ncnn::set_omp_num_threads(num_threads);
 
     personPoseRtmNet.opt = ncnn::Option();
 
@@ -93,7 +94,7 @@ int PersonPoseRtm::load(const char *parampath, const char *modelpath, const int 
     personPoseRtmNet.opt.use_vulkan_compute = use_gpu;
 #endif
 
-    personPoseRtmNet.opt.num_threads = 2;//ncnn::get_big_cpu_count();
+    personPoseRtmNet.opt.num_threads = num_threads;//ncnn::get_big_cpu_count();
 
     personPoseRtmNet.load_param(parampath);
     personPoseRtmNet.load_model(modelpath);

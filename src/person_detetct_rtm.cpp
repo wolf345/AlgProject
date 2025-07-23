@@ -160,12 +160,13 @@ PersonDetectRtm::~PersonDetectRtm()
 
 int PersonDetectRtm::load(const char *parampath, const char *modelpath, const int *target_size, const float *_mean_vals, const float *_norm_vals, bool use_gpu)
 {
+    num_threads = 4;
     personDetectRtmNet.clear();
     // blob_pool_allocator.clear();
     // workspace_pool_allocator.clear();
 
     ncnn::set_cpu_powersave(2);
-    ncnn::set_omp_num_threads(2);
+    ncnn::set_omp_num_threads(num_threads);
 
     personDetectRtmNet.opt = ncnn::Option();
 
@@ -173,7 +174,7 @@ int PersonDetectRtm::load(const char *parampath, const char *modelpath, const in
     personDetectRtmNet.opt.use_vulkan_compute = use_gpu;
 #endif
 
-    personDetectRtmNet.opt.num_threads = 2;//= ncnn::get_big_cpu_count();
+    personDetectRtmNet.opt.num_threads = num_threads;//= ncnn::get_big_cpu_count();
 
     personDetectRtmNet.load_param(parampath);
     personDetectRtmNet.load_model(modelpath);

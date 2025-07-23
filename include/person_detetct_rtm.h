@@ -37,6 +37,7 @@ private:
     float norm_vals[3];
     ncnn::UnlockedPoolAllocator blob_pool_allocator;
     ncnn::PoolAllocator workspace_pool_allocator;
+    int num_threads;
 };
 
 #endif // NANODET_H
