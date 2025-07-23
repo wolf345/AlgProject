@@ -127,6 +127,7 @@ else()
         src/person_detetct_rtm.cpp
         src/person_pose_rtm.cpp
         src/pose_detect_api.cpp
+        #不包含pose_detect_jni.cpp
     )
 endif()
 

@@ -20,6 +20,7 @@ class PersonDetectRtm
 {
 public:
     PersonDetectRtm();
+    ~PersonDetectRtm();
 
     //int load(const char *modeltype, const int *target_size, const float *mean_vals, const float *norm_vals, bool use_gpu = false);
     int load(const char *parampath, const char *modelpath, const int *target_size, const float *_mean_vals, const float *_norm_vals, bool use_gpu);

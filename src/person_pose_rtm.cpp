@@ -66,7 +66,16 @@ PersonPoseRtm::PersonPoseRtm()
 {
     blob_pool_allocator.set_size_compare_ratio(0.f);
     workspace_pool_allocator.set_size_compare_ratio(0.f);
-    
+#ifdef ANDROID_PLATFORM
+    ncnn::create_gpu_instance();
+#endif
+}
+
+PersonPoseRtm::~PersonPoseRtm()
+{
+#ifdef ANDROID_PLATFORM
+    ncnn::destroy_gpu_instance();
+#endif
 }
 
 int PersonPoseRtm::load(const char *parampath, const char *modelpath, const int *target_size, const float *_mean_vals, const float *_norm_vals, bool use_gpu)
@@ -170,9 +179,9 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
     int h = bgr.rows;
     // cv::Rect bbox(0, 0, w, h);
     // 画检测框并保存调试图片
-    cv::Mat bgr_with_box = bgr.clone();
-    cv::rectangle(bgr_with_box, bbox, cv::Scalar(0, 0, 255), 2);
-    cv::imwrite("debug_bbox.jpg", bgr_with_box);
+    // cv::Mat bgr_with_box = bgr.clone();
+    // cv::rectangle(bgr_with_box, bbox, cv::Scalar(0, 0, 255), 2);
+    // cv::imwrite("debug_bbox.jpg", bgr_with_box);
 	
     std::pair<cv::Mat, cv::Mat> crop_result_pair = preprocess(bgr, bbox); // crop_mat and affine_transform_reverse
 

@@ -1,5 +1,4 @@
 //
-// Created by ZhangGe on 2022/10/1.
 // reference: // https://programtalk.com/vs4/python/HectorPulido/Vtuber-Framework-Unity-and-Python/source/TrackingBackend/pose_models/one_euro_filter.py/
 //
 #include <chrono>

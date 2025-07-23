@@ -146,6 +146,16 @@ PersonDetectRtm::PersonDetectRtm()
 {
     blob_pool_allocator.set_size_compare_ratio(0.f);
     workspace_pool_allocator.set_size_compare_ratio(0.f);
+#ifdef ANDROID_PLATFORM
+    ncnn::create_gpu_instance();
+#endif
+}
+
+PersonDetectRtm::~PersonDetectRtm()
+{
+#ifdef ANDROID_PLATFORM
+    ncnn::destroy_gpu_instance();
+#endif
 }
 
 int PersonDetectRtm::load(const char *parampath, const char *modelpath, const int *target_size, const float *_mean_vals, const float *_norm_vals, bool use_gpu)
