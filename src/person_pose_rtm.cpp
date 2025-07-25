@@ -178,11 +178,8 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
 	//cv::imwrite("result_person.jpg", bgr);
     int w = bgr.cols;
     int h = bgr.rows;
-    // cv::Rect bbox(0, 0, w, h);
-    // 画检测框并保存调试图片
-    // cv::Mat bgr_with_box = bgr.clone();
-    // cv::rectangle(bgr_with_box, bbox, cv::Scalar(0, 0, 255), 2);
-    // cv::imwrite("debug_bbox.jpg", bgr_with_box);
+	std::cout << "input image width: " << w << ", input image height: " << h << std::endl;
+	
 	
     std::pair<cv::Mat, cv::Mat> crop_result_pair = preprocess(bgr, bbox); // crop_mat and affine_transform_reverse
 
@@ -226,6 +223,8 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
 
 		//float score = (score_x + score_y) / 2;
 		float score = std::max(score_x, score_y);
+		score = std::max(0.0f, std::min(1.0f, score));
+		//sscore = 1.0f / (1.0f + exp(-score));
 
 		keypoint temp_point;
 		temp_point.x = int(pose_x);
@@ -241,16 +240,16 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
 		cv::Mat origin_point_Mat = cv::Mat::ones(3, 1, CV_64FC1);
 		origin_point_Mat.at<double>(0, 0) = points[i].x;
 		origin_point_Mat.at<double>(1, 0) = points[i].y;
-        std::cout << "[反变换前] point[" << i << "]: x=" << points[i].x << ", y=" << points[i].y << std::endl;
-        std::cout << "origin_point_Mat: " << origin_point_Mat << std::endl;
+        // std::cout << "[反变换前] point[" << i << "]: x=" << points[i].x << ", y=" << points[i].y << std::endl;
+        // std::cout << "origin_point_Mat: " << origin_point_Mat << std::endl;
 
 		cv::Mat temp_result_mat = affine_transform_reverse * origin_point_Mat;
-        std::cout << "affine_transform_reverse: " << affine_transform_reverse << std::endl;
-        std::cout << "temp_result_mat: " << temp_result_mat << std::endl;
+        // std::cout << "affine_transform_reverse: " << affine_transform_reverse << std::endl;
+        // std::cout << "temp_result_mat: " << temp_result_mat << std::endl;
 
 		points[i].x = temp_result_mat.at<double>(0, 0);
 		points[i].y = temp_result_mat.at<double>(1, 0);
-        std::cout << "[反变换后] point[" << i << "]: x=" << points[i].x << ", y=" << points[i].y << std::endl;
+        //std::cout << "[反变换后] point[" << i << "]: x=" << points[i].x << ", y=" << points[i].y << std::endl;
 	}
 
   
@@ -261,15 +260,26 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
 		double before_x = points[i].x;
 		points[i].y = joint_filters.filters[i].first.filter(points[i].y);
 		points[i].x = joint_filters.filters[i].second.filter(points[i].x);
-		std::cout << "[滤波] joint[" << i << "]: before_y=" << before_y << ", after_y=" << points[i].y << ", before_x=" << before_x << ", after_x=" << points[i].x << std::endl;
+		//std::cout << "[滤波] joint[" << i << "]: before_y=" << before_y << ", after_y=" << points[i].y << ", before_x=" << before_x << ", after_x=" << points[i].x << std::endl;
 	}
 
+	for (int i = 0; i < points.size(); ++i)
+	{
+		std::cout << "point " << i << " score: " << points[i].score << std::endl;
+	}
   
 
 	// cv::circle(orig_with_kps, cv::Point(orig_with_kps.cols/2, orig_with_kps.rows/2), 10, cv::Scalar(0,255,0), -1);
   	// cv::imwrite("test_center.jpg", orig_with_kps);
 
     // 
+
+	// 检查bbox是否在图像范围内
+	cv::Rect valid_bbox = bbox & cv::Rect(0, 0, bgr.cols, bgr.rows);
+	if (valid_bbox.width > 0 && valid_bbox.height > 0) {
+		cv::Mat person_roi = bgr(valid_bbox).clone(); // 裁剪出人体区域
+		cv::imwrite("person_crop.jpg", person_roi);   // 保存图片
+	}
 }
 
 int PersonPoseRtm::draw(cv::Mat &bgr, std::vector<keypoint> &points)

@@ -50,6 +50,34 @@ static int draw_fps(cv::Mat &rgb)
     return 0;
 }
 
+// 输入：vector<keypoint> points, vector<int> indices
+static cv::Point2f calc_center(const std::vector<keypoint>& points, const std::vector<int>& indices) {
+    float sum_x = 0, sum_y = 0;
+    int count = 0;
+    for (int idx : indices) {
+        if (points[idx].score > 0.35) { // 过滤低置信度
+            sum_x += points[idx].x;
+            sum_y += points[idx].y;
+            count++;
+        }
+    }
+    if (count == 0) return cv::Point2f(-1, -1); // 无有效点
+    return cv::Point2f(sum_x / count, sum_y / count);
+}
+
+static cv::Point2f calc_gravity(const std::vector<keypoint>& points, const std::vector<int>& indices) {
+    float sum_x = 0, sum_y = 0, sum_score = 0;
+    for (int idx : indices) {
+        if (points[idx].score > 0.35) {
+            sum_x += points[idx].x * points[idx].score;
+            sum_y += points[idx].y * points[idx].score;
+            sum_score += points[idx].score;
+        }
+    }
+    if (sum_score == 0) return cv::Point2f(-1, -1);
+    return cv::Point2f(sum_x / sum_score, sum_y / sum_score);
+}
+
 int image_demo(PoseDetectAPI &pose_api, const char *imagepath)
 {
     std::vector<Object> objects;
@@ -77,23 +105,182 @@ int image_demo(PoseDetectAPI &pose_api, const char *imagepath)
         {255, 0, 0}, {255, 0, 0}, {255, 0, 0}, {0, 0, 255}, {0, 0, 255}, {0, 0, 255}
     };
     for (size_t i = 0; i < objects.size(); ++i) {
-        cv::rectangle(image, objects[i].rect, cv::Scalar(0,255,0), 2);
-        // 画骨架线
-        for (int j = 0; j < num_joints; j++) {
-            int idx1 = skele_index[j][0];
-            int idx2 = skele_index[j][1];
-            if (all_points[i][idx1].score > 0.1 && all_points[i][idx2].score > 0.1) {
-                cv::line(image,
-                         cv::Point(int(all_points[i][idx1].x+0.5f), int(all_points[i][idx1].y+0.5f)),
-                         cv::Point(int(all_points[i][idx2].x+0.5f), int(all_points[i][idx2].y+0.5f)),
-                         cv::Scalar(color_index[j][0], color_index[j][1], color_index[j][2]), 2);
-            }
-        }
+        // // 画检测框
+        // cv::rectangle(image, objects[i].rect, cv::Scalar(0,255,0), 2);
+        // // 画骨架线
+        // for (int j = 0; j < num_joints; j++) {
+        //     int idx1 = skele_index[j][0];
+        //     int idx2 = skele_index[j][1];
+        //     if (all_points[i][idx1].score > 0.35 && all_points[i][idx2].score > 0.35) {
+        //         cv::line(image,
+        //                  cv::Point(int(all_points[i][idx1].x+0.5f), int(all_points[i][idx1].y+0.5f)),
+        //                  cv::Point(int(all_points[i][idx2].x+0.5f), int(all_points[i][idx2].y+0.5f)),
+        //                  cv::Scalar(color_index[j][0], color_index[j][1], color_index[j][2]), 2);
+        //     }
+        // }
         // 画关键点
         for (int j = 0; j < num_joints; j++) {
-            if (all_points[i][j].score > 0.1)
-                cv::circle(image, cv::Point(int(all_points[i][j].x+0.5f), int(all_points[i][j].y+0.5f)), 3, cv::Scalar(100,255,150), -1);
+            if (all_points[i][j].score > 0.35) {
+                cv::Point pt(int(all_points[i][j].x+0.5f), int(all_points[i][j].y+0.5f));
+                cv::circle(image, pt, 3, cv::Scalar(100,255,150), -1); // 画点
+                // 在点旁边写上编号
+                cv::putText(image, std::to_string(j), pt + cv::Point(5, -5), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,0,255), 1);
+            }
         }
+        // // ====== 新增：头部重心、上半身重心、倾斜角度 ======
+        // std::vector<int> head_indices = {0, 1, 2, 3, 4};      // 头部
+        // std::vector<int> trunk_indices = {5, 6, 11, 12};      // 上半身（去掉手臂）
+        // cv::Point2f head_gravity = calc_gravity(all_points[i], head_indices);
+        // cv::Point2f trunk_gravity = calc_gravity(all_points[i], trunk_indices);
+        // // 可视化重心
+        // if (head_gravity.x > 0 && head_gravity.y > 0)
+        //     cv::circle(image, head_gravity, 5, cv::Scalar(0,255,255), -1); // 黄色
+        // if (trunk_gravity.x > 0 && trunk_gravity.y > 0)
+        //     cv::circle(image, trunk_gravity, 5, cv::Scalar(255,0,255), -1); // 紫色
+        // // 画连线
+        // if (head_gravity.x > 0 && trunk_gravity.x > 0)
+        //     cv::line(image, head_gravity, trunk_gravity, cv::Scalar(0,0,255), 2);
+        // // 计算夹角（倾斜角度）
+        // float dx = trunk_gravity.x - head_gravity.x;
+        // float dy = trunk_gravity.y - head_gravity.y;
+        // float angle_rad = atan2(dx, dy); // 注意参数顺序
+        // float angle_deg = -angle_rad * 180.0 / CV_PI;
+        // // 显示角度
+        // if (head_gravity.x > 0 && trunk_gravity.x > 0)
+        //     cv::putText(image, "Angle: " + std::to_string(angle_deg), head_gravity, cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,0,255), 2);
+        // // ====== 新增结束 ======
+        // // ====== 新增：脚踝中点与头部重心夹角 ======
+        // if (all_points[i][15].score > 0.35 && all_points[i][16].score > 0.35 && head_gravity.x > 0 && head_gravity.y > 0) {
+        //     cv::Point2f ankle_center(
+        //         (all_points[i][15].x + all_points[i][16].x) / 2.0f,
+        //         (all_points[i][15].y + all_points[i][16].y) / 2.0f
+        //     );
+        //     // 可视化脚踝中点
+        //     cv::circle(image, ankle_center, 5, cv::Scalar(0,255,0), -1); // 绿色
+        //     // 画主轴线
+        //     cv::line(image, ankle_center, head_gravity, cv::Scalar(255,128,0), 2);
+        //     // 计算主轴向量
+        //     float dx2 = head_gravity.x - ankle_center.x;
+        //     float dy2 = head_gravity.y - ankle_center.y;
+        //     // 与地面（x轴）夹角
+        //     float ground_angle_rad = atan2(dy2, dx2);
+        //     float ground_angle_deg = ground_angle_rad * 180.0 / CV_PI;
+        //     // 与竖直方向（y轴）夹角
+        //     float vertical_angle_rad = atan2(dx2, dy2);
+        //     float vertical_angle_deg = -vertical_angle_rad * 180.0 / CV_PI;
+        //     // 显示角度
+        //     cv::putText(image, "Ankle-Head X: " + std::to_string(ground_angle_deg), ankle_center + cv::Point2f(0, 30), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(255,0,0), 2);
+        //     cv::putText(image, "Ankle-Head Y: " + std::to_string(vertical_angle_deg), ankle_center + cv::Point2f(0, 60), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,0,255), 2);
+        // }
+        // // ====== 新增结束 ======
+        // ====== 角度计算（与JNI一致，含风险排查） ======
+        std::vector<int> head_indices = {0, 1, 2, 3, 4};
+        std::vector<int> trunk_indices = {5, 6, 11, 12};
+        cv::Point2f head_gravity(0,0), trunk_gravity(0,0), ankle_center(0,0);
+        float sum_x = 0, sum_y = 0, sum_score = 0;
+        int valid_head = 0;
+        for (int idx : head_indices) {
+            if (idx < all_points[i].size() && all_points[i][idx].score > 0.35) {
+                std::cout << "head_indices: " << idx << " score: " << all_points[i][idx].score << std::endl;
+                sum_x += all_points[i][idx].x * all_points[i][idx].score;
+                sum_y += all_points[i][idx].y * all_points[i][idx].score;
+                sum_score += all_points[i][idx].score;
+                valid_head++;
+            }
+        }
+        if (valid_head < 2) {
+            cv::putText(image, "Head keypoint low conf, angle invalid", cv::Point(30, 100), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,0,255), 2);
+            continue;
+        }
+        head_gravity.x = sum_x / sum_score;
+        head_gravity.y = sum_y / sum_score;
+        sum_x = sum_y = sum_score = 0;
+        int valid_trunk = 0;
+        for (int idx : trunk_indices) {
+            if (idx < all_points[i].size() && all_points[i][idx].score > 0.35) {
+                std::cout << "trunk_indices: " << idx << " score: " << all_points[i][idx].score << std::endl;
+                sum_x += all_points[i][idx].x * all_points[i][idx].score;
+                sum_y += all_points[i][idx].y * all_points[i][idx].score;
+                sum_score += all_points[i][idx].score;
+                valid_trunk++;
+            }
+        }
+        // 角度有效性判断
+        bool trunk_valid = (valid_trunk >= 2);
+        bool ankle_valid = (all_points[i].size() > 16 && all_points[i][15].score > 0.35 && all_points[i][16].score > 0.35);
+
+        if (!trunk_valid) {
+            cv::putText(image, "Trunk keypoint low conf, angle invalid", cv::Point(30, 130), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,0,255), 2);
+        }
+        if (!ankle_valid) {
+            cv::putText(image, "Ankle keypoint low conf, angle invalid", cv::Point(30, 160), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,0,255), 2);
+        }
+
+        if (trunk_valid) {
+            trunk_gravity.x = sum_x / sum_score;
+            trunk_gravity.y = sum_y / sum_score;
+        } else {
+            trunk_gravity.x = trunk_gravity.y = NAN;
+        }
+        if (ankle_valid) {
+            ankle_center.x = (all_points[i][15].x + all_points[i][16].x) / 2.0f;
+            ankle_center.y = (all_points[i][15].y + all_points[i][16].y) / 2.0f;
+        } else {
+            ankle_center.x = ankle_center.y = NAN;
+        }
+
+        // 角度变量提前赋NAN
+        float angleTrunkX = NAN, angleTrunkY = NAN, angleAnkleX = NAN, angleAnkleY = NAN;
+        if (trunk_valid) {
+            float dx_trunk = trunk_gravity.x - head_gravity.x;
+            float dy_trunk = trunk_gravity.y - head_gravity.y;
+            angleTrunkX = atan2(dy_trunk, dx_trunk) * 180.0f / CV_PI;
+            angleTrunkY = -atan2(dx_trunk, dy_trunk) * 180.0f / CV_PI;
+        }
+        if (ankle_valid) {
+            float dx2 = ankle_center.x - head_gravity.x;
+            float dy2 = ankle_center.y - head_gravity.y;
+            angleAnkleX = atan2(dy2, dx2) * 180.0f / CV_PI;
+            angleAnkleY = -atan2(dx2, dy2) * 180.0f / CV_PI;
+        }
+
+        // 输出和可视化时用isfinite判断
+        std::string trunkX_text = "TrunkX: " + std::to_string(angleTrunkX);
+        std::string trunkY_text = "TrunkY: " + std::to_string(angleTrunkY);
+        std::string ankleX_text = "AnkleX: " + std::to_string(angleAnkleX);
+        std::string ankleY_text = "AnkleY: " + std::to_string(angleAnkleY);
+        cv::putText(image, trunkX_text, head_gravity + cv::Point2f(0, 0), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,0,255), 1);
+        cv::putText(image, trunkY_text, head_gravity + cv::Point2f(0, 20), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,128,255), 1);
+        cv::putText(image, ankleX_text, head_gravity + cv::Point2f(0, 40), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(255,0,0), 1);
+        cv::putText(image, ankleY_text, head_gravity + cv::Point2f(0, 60), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,255,0), 1);
+
+        std::cout << "angleTrunkX: " << angleTrunkX << " angleTrunkY: " << angleTrunkY << " angleAnkleX: " << angleAnkleX << " angleAnkleY: " << angleAnkleY << std::endl;
+        // 画主轴连线（以头部为起点，指向躯干/脚踝）
+        if (head_gravity.x > 0 && head_gravity.y > 0 && trunk_gravity.x > 0 && trunk_gravity.y > 0)
+            cv::line(image, head_gravity, trunk_gravity, cv::Scalar(0,0,255), 2); // 红色：头-躯干
+        if (head_gravity.x > 0 && head_gravity.y > 0 && ankle_center.x > 0 && ankle_center.y > 0)
+            cv::line(image, head_gravity, ankle_center, cv::Scalar(0,255,0), 2); // 绿色：头-脚踝
+        
+        
+        // 画图像坐标系（左上角为原点，x轴向右，y轴向下）
+        int axis_len = 80;
+        cv::arrowedLine(image, cv::Point(20, 20), cv::Point(20 + axis_len, 20), cv::Scalar(255, 0, 255), 2, cv::LINE_AA, 0, 0.2); // x轴
+        cv::arrowedLine(image, cv::Point(20, 20), cv::Point(20, 20 + axis_len), cv::Scalar(0, 255, 255), 2, cv::LINE_AA, 0, 0.2); // y轴
+        cv::putText(image, "x", cv::Point(20 + axis_len + 5, 25), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255,0,255), 2);
+        cv::putText(image, "y", cv::Point(10, 20 + axis_len + 20), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,255,255), 2);
+        
+        int line_axis_len = 60;
+        if (std::isfinite(angleTrunkX)) {
+            float trunkx_rad = angleTrunkX * CV_PI / 180.0f;
+            cv::Point trunkx_end(20 + int(line_axis_len * cos(trunkx_rad)), 20 + int(line_axis_len * sin(trunkx_rad)));
+            cv::arrowedLine(image, cv::Point(20, 20), trunkx_end, cv::Scalar(0,0,255), 1, cv::LINE_AA, 0, 0.2);
+        }
+        if (std::isfinite(angleAnkleX)) {
+            float anklex_rad = angleAnkleX * CV_PI / 180.0f;
+            cv::Point anklex_end(20 + int(line_axis_len * cos(anklex_rad)), 20 + int(line_axis_len * sin(anklex_rad)));
+            cv::arrowedLine(image, cv::Point(20, 20), anklex_end, cv::Scalar(0,255,0), 1, cv::LINE_AA, 0, 0.2);
+        }
+        // ====== 角度计算结束 ======
     }
     cv::imwrite("./pose-result.png", image);
     return 0;
@@ -119,7 +306,7 @@ int webcam_demo(PoseDetectAPI &pose_api, int cam_id)
         for (size_t i = 0; i < objects.size(); i++)
         {
             // 跳跃检测逻辑
-            if (all_points[i].size() >= 17 && all_points[i][15].score > 0.1 && all_points[i][16].score > 0.1)
+            if (all_points[i].size() >= 17 && all_points[i][15].score > 0.35 && all_points[i][16].score > 0.35)
             {
                 float foot_y = (all_points[i][15].y + all_points[i][16].y) / 2.0f;
                 foot_y_history.push_back(foot_y);
@@ -140,7 +327,7 @@ int webcam_demo(PoseDetectAPI &pose_api, int cam_id)
         for (size_t i = 0; i < objects.size(); ++i) {
             cv::rectangle(bgr, objects[i].rect, cv::Scalar(0,255,0), 2);
             for (const auto& pt : all_points[i]) {
-                if (pt.score > 0.1)
+                if (pt.score > 0.35)
                     cv::circle(bgr, cv::Point(int(pt.x+0.5f), int(pt.y+0.5f)), 3, cv::Scalar(100,255,150), -1);
             }
         }
@@ -178,7 +365,7 @@ int main(int argc, char **argv)
         case 1:
         {
             const char *image_path = argv[2];
-            int count = 200;
+            int count = 2;
             while(count--)
             {
                 image_demo(pose_api, image_path);
@@ -192,3 +379,4 @@ int main(int argc, char **argv)
     }
     return 0;
 }
+

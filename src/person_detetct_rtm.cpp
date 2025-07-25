@@ -204,15 +204,16 @@ int PersonDetectRtm::detect(const cv::Mat &bgr, std::vector<Object> &objects, fl
 
     ncnn::Mat in = ncnn::Mat::from_pixels_resize(bgr.data, ncnn::Mat::PIXEL_BGR, width, height, net_w, net_h);
 
-    int wpad = net_w - w;
-    int hpad = net_h - h;
-    ncnn::Mat in_pad;
-    ncnn::copy_make_border(in, in_pad, hpad / 2, hpad - hpad / 2, wpad / 2, wpad - wpad / 2, ncnn::BORDER_CONSTANT, 114.f);
+    // int wpad = net_w - w;
+    // int hpad = net_h - h;
+    // ncnn::Mat in_pad;
+    // ncnn::copy_make_border(in, in_pad, hpad / 2, hpad - hpad / 2, wpad / 2, wpad - wpad / 2, ncnn::BORDER_CONSTANT, 114.f);
 
     in.substract_mean_normalize(mean_vals, norm_vals);
 
     ncnn::Extractor ex = personDetectRtmNet.create_extractor();
-    std::cout << in_pad.c << " " << in_pad.h << " " << in_pad.w << std::endl;
+    std::cout << "input image width: " << w << ", input image height: " << h << std::endl;
+    std::cout << "in.c: " << in.c << ", in.h: " << in.h << ", in.w: " << in.w << std::endl;
     ex.input("images", in);
 
     std::vector<Object> proposals;
