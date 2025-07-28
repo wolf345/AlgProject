@@ -473,29 +473,25 @@ cv::Mat image_demo_mat(PoseDetectAPI &pose_api, const cv::Mat &input_image)
 cv::Mat main_target_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, float detThresh, float keypointScoreThresh)
 {
     static std::vector<Object> last_objects_main;
-    static std::vector<std::vector<keypoint>> last_all_points_main;
     static int lost_count_main = 0;
     static int max_lost_frames = 15;
     static float max_person_area_ratio = 0.8f;
 
     std::vector<Object> objects;
-    std::vector<std::vector<keypoint>> all_points;
     cv::Mat image = input_image.clone();
 
-    // 1. 推理
-    pose_api.detect_and_pose(image, objects, all_points, detThresh);
+    // 1. 检测
+    pose_api.detect(image, objects, detThresh);
 
     // 2. 检测补偿机制
     static int last_object_count_main = 0;
     if (objects.size() != last_object_count_main && lost_count_main < max_lost_frames) {
         // 补偿
         objects = last_objects_main;
-        all_points = last_all_points_main;
         lost_count_main++;
     } else {
         // 用新结果
         last_objects_main = objects;
-        last_all_points_main = all_points;
         last_object_count_main = objects.size();
         lost_count_main = 0;
     }
@@ -522,9 +518,17 @@ cv::Mat main_target_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, fl
             best_idx = i;
         }
     }
+    
+    // 4. 对主目标做姿态估计
     if (best_idx < 0) return image; // 没有主目标
+    
+    const Object& obj = objects[best_idx];
+    std::vector<keypoint> points;
+    pose_api.detect_pose(image, obj, points);
+    
+    if (points.empty()) return image; // 姿态估计失败
 
-    // 4. 可视化（骨架、关键点、角度等，仿照image_demo_mat）
+    // 5. 可视化（骨架、关键点、角度等，仿照image_demo_mat）
     const int num_joints = 18;
     int skele_index[][2] = {
         {0, 1}, {0, 2}, {1, 3}, {2, 4}, {0, 5}, {0, 6}, {5, 6}, {5, 7}, {7, 9},
@@ -535,7 +539,6 @@ cv::Mat main_target_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, fl
         {0, 255, 0}, {255, 0, 0}, {255, 0, 0}, {0, 0, 255}, {0, 0, 255}, {0, 255, 0},
         {255, 0, 0}, {255, 0, 0}, {255, 0, 0}, {0, 0, 255}, {0, 0, 255}, {0, 0, 255}
     };
-    const auto& points = all_points[best_idx];
     // 画检测框
     cv::rectangle(image, objects[best_idx].rect, cv::Scalar(0,255,0), 2);
     // 画骨架线
