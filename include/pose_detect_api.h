@@ -15,6 +15,8 @@ public:
     bool init(const char* detectParamPath, const char* detectBinPath, const char* poseParamPath, const char* poseBinPath);
     void set_use_gpu(bool use_gpu);
     int detect_and_pose(const cv::Mat& bgr, std::vector<Object>& objects, std::vector<std::vector<keypoint>>& all_points, float det_thresh=0.25f);
+    
+
   
 
 private:
@@ -26,6 +28,9 @@ private:
     float DET_NORM_VALS[3] = {1.0f / 57.375f, 1.0f / 57.12f, 1.0f / 58.395f};
     float POSE_NORM_VALS[3] = {1.0f / 58.395f, 1.0f / 57.12f, 1.0f / 57.375f};
     bool use_gpu = false;
+    
+
+    
     PersonDetectRtm det;
     PersonPoseRtm pose;
 };

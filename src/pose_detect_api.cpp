@@ -62,3 +62,4 @@ void PoseDetectAPI::set_use_gpu(bool _use_gpu) {
     // pose.set_use_gpu(use_gpu);
     use_gpu = _use_gpu;
 }
+

@@ -173,6 +173,35 @@ std::pair<cv::Mat, cv::Mat> PersonPoseRtm::preprocess(const cv::Mat& input_image
 	return result_pair;
 }
 
+// 归一化计算函数
+static std::vector<float> CalculateNormalizedValues(float* data_start, int data_length) {
+    std::vector<float> normalized_values;
+    normalized_values.reserve(data_length);
+    
+    // 找到最大值和最小值
+    float min_val = *std::min_element(data_start, data_start + data_length);
+    float max_val = *std::max_element(data_start, data_start + data_length);
+    
+    std::cout << "数据范围: min=" << min_val << ", max=" << max_val << std::endl;
+    
+    // 避免除零错误
+    float range = max_val - min_val;
+    if (range < 1e-6f) {
+        // 如果所有值都相同，归一化后都为0.5
+        for (int i = 0; i < data_length; ++i) {
+            normalized_values.push_back(0.5f);
+        }
+    } else {
+        // 计算归一化值 (0-1范围)
+        for (int i = 0; i < data_length; ++i) {
+            float normalized = (data_start[i] - min_val) / range;
+            normalized_values.push_back(normalized);
+        }
+    }
+    
+    return normalized_values;
+}
+
 void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<keypoint> &points)
 {   
 	//cv::imwrite("result_person.jpg", bgr);
@@ -205,12 +234,32 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
 
 	float* simcc_x_result = (float*) simcc_x.data;
 	float* simcc_y_result = (float*) simcc_y.data;
+	
 
 
 	for (int i = 0; i < num_joints; ++i)
 	{
+		// // 计算并打印X坐标归一化值
+		// float* current_x_start = simcc_x_result + i * simcc_x_width;
+		// std::vector<float> normalized_x = CalculateNormalizedValues(current_x_start, simcc_x_width);
+		// std::cout << "关键点 " << i << " X坐标归一化值 (前5个): ";
+		// for (int j = 0; j < std::min(5, (int)normalized_x.size()); ++j) {
+		// 	std::cout << std::fixed << std::setprecision(3) << normalized_x[j] << " ";
+		// }
+		// std::cout << std::endl;
+		
+		// // 计算并打印Y坐标归一化值
+		// float* current_y_start = simcc_y_result + i * simcc_y_height;
+		// std::vector<float> normalized_y = CalculateNormalizedValues(current_y_start, simcc_y_height);
+		// std::cout << "关键点 " << i << " Y坐标归一化值 (前5个): ";
+		// for (int j = 0; j < std::min(5, (int)normalized_y.size()); ++j) {
+		// 	std::cout << std::fixed << std::setprecision(3) << normalized_y[j] << " ";
+		// }
+		// std::cout << std::endl;
+		
 		// find the maximum and maximum indexes in the value of each Extend_width length
 		auto x_biggest_iter = std::max_element(simcc_x_result + i * simcc_x_width, simcc_x_result + i * simcc_x_width + simcc_x_width);
+		//std::cout << "x_biggest_iter: " << *x_biggest_iter << std::endl;
 		int max_x_pos = std::distance(simcc_x_result + i * simcc_x_width, x_biggest_iter);
 		int pose_x = max_x_pos / 2;
 		float score_x = *x_biggest_iter;
@@ -220,6 +269,8 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
 		int max_y_pos = std::distance(simcc_y_result + i * simcc_y_height, y_biggest_iter);
 		int pose_y = max_y_pos / 2;
 		float score_y = *y_biggest_iter;
+
+		//std::cout << "score_x: " << score_x << ", score_y: " << score_y << std::endl;
 
 		//float score = (score_x + score_y) / 2;
 		float score = std::max(score_x, score_y);
@@ -253,20 +304,20 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
 	}
 
   
-    //滤波函数，平滑跳动
-	for (int i = 0; i < num_joints; ++i)
-	{
-		double before_y = points[i].y;
-		double before_x = points[i].x;
-		points[i].y = joint_filters.filters[i].first.filter(points[i].y);
-		points[i].x = joint_filters.filters[i].second.filter(points[i].x);
-		//std::cout << "[滤波] joint[" << i << "]: before_y=" << before_y << ", after_y=" << points[i].y << ", before_x=" << before_x << ", after_x=" << points[i].x << std::endl;
-	}
+    // //滤波函数，平滑跳动
+	// for (int i = 0; i < num_joints; ++i)
+	// {
+	// 	double before_y = points[i].y;
+	// 	double before_x = points[i].x;
+	// 	points[i].y = joint_filters.filters[i].first.filter(points[i].y);
+	// 	points[i].x = joint_filters.filters[i].second.filter(points[i].x);
+	// 	//std::cout << "[滤波] joint[" << i << "]: before_y=" << before_y << ", after_y=" << points[i].y << ", before_x=" << before_x << ", after_x=" << points[i].x << std::endl;
+	// }
 
-	for (int i = 0; i < points.size(); ++i)
-	{
-		std::cout << "point " << i << " score: " << points[i].score << std::endl;
-	}
+	// for (int i = 0; i < points.size(); ++i)
+	// {
+	// 	std::cout << "point " << i << " score: " << points[i].score << std::endl;
+	// }
   
 
 	// cv::circle(orig_with_kps, cv::Point(orig_with_kps.cols/2, orig_with_kps.rows/2), 10, cv::Scalar(0,255,0), -1);
@@ -275,11 +326,11 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
     // 
 
 	// 检查bbox是否在图像范围内
-	cv::Rect valid_bbox = bbox & cv::Rect(0, 0, bgr.cols, bgr.rows);
-	if (valid_bbox.width > 0 && valid_bbox.height > 0) {
-		cv::Mat person_roi = bgr(valid_bbox).clone(); // 裁剪出人体区域
-		cv::imwrite("person_crop.jpg", person_roi);   // 保存图片
-	}
+	// cv::Rect valid_bbox = bbox & cv::Rect(0, 0, bgr.cols, bgr.rows);
+	// if (valid_bbox.width > 0 && valid_bbox.height > 0) {
+	// 	cv::Mat person_roi = bgr(valid_bbox).clone(); // 裁剪出人体区域
+	// 	cv::imwrite("person_crop.jpg", person_roi);   // 保存图片
+	// }
 }
 
 int PersonPoseRtm::draw(cv::Mat &bgr, std::vector<keypoint> &points)

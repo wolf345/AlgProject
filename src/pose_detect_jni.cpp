@@ -5,6 +5,13 @@
 #include "pose_detect_api.h"
 #include <android/log.h>
 
+// 全局补偿参数
+static int max_lost_frames = 3; // 默认最大丢失帧数
+static int max_angle_nan_frames = 3; // 默认最大角度NaN帧数
+
+// 全局面积阈值，默认0.8
+static float max_person_area_ratio = 0.8f;
+
 extern "C" {
 
 JNIEXPORT jlong JNICALL
@@ -239,6 +246,14 @@ JNIEXPORT jobjectArray JNICALL
 Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTarget(JNIEnv* env, jobject, jlong ptr,
                                                                       jintArray pixelArray, jint width, jint height, jfloat detThresh, jfloat keypointScoreThresh) {
     auto* api = reinterpret_cast<PoseDetectAPI*>(ptr);
+    
+    // 参数有效性检查
+    if (!api || !pixelArray || width <= 0 || height <= 0 || detThresh < 0 || keypointScoreThresh < 0) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "参数无效: api=%p, pixelArray=%p, width=%d, height=%d, detThresh=%f, keypointScoreThresh=%f", 
+                           api, pixelArray, width, height, detThresh, keypointScoreThresh);
+        return nullptr;
+    }
+    
     // 1. 获取像素数据
     jint* pixels = env->GetIntArrayElements(pixelArray, 0);
     cv::Mat img4(height, width, CV_8UC4, pixels);
@@ -249,13 +264,43 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTarget(JNIE
     std::vector<Object> objects;
     std::vector<std::vector<keypoint>> all_points;
     api->detect_and_pose(img3, objects, all_points, detThresh);
-    // 3. 选择最中心且最大的目标
+    
+    // 3. 检测补偿机制
+    static std::vector<Object> last_objects_main;
+    static int lost_count_main = 0;
+
+    // 检测后补偿
+    if (objects.size() == 0 && !last_objects_main.empty() && lost_count_main < max_lost_frames) {
+        objects = last_objects_main;
+        lost_count_main++;
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "姿态检测补偿(MainTarget): 使用上一帧结果, 丢失计数: %d/%d", lost_count_main, max_lost_frames);
+    } else {
+        if (objects.size() > 0) {
+            last_objects_main = objects;
+            lost_count_main = 0;
+        }
+    }
+    
+    // 检查目标检测结果与关键点数组是否匹配
+    if (objects.size() != all_points.size()) {
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "目标检测结果与关键点数组不匹配: objects=%zu, all_points=%zu", objects.size(), all_points.size());
+        objects.clear(); // 清空objects避免后续错误
+    }
+    
+    // 4. 选择最中心且最大的目标
     float cx = width / 2.0f;
     float cy = height / 2.0f;
     int best_idx = -1;
     float best_score = 1e9;
     float best_area = 0;
     for (size_t i = 0; i < objects.size(); ++i) {
+        // 误报检测：如果检测框占图片面积超过80%，则认为是误报
+        float image_area = width * height;
+        float object_area = objects[i].rect.width * objects[i].rect.height;
+        float area_ratio = object_area / image_area;
+        if (area_ratio > max_person_area_ratio) {
+            continue; // 跳过这个检测结果
+        }
         const Object& obj = objects[i];
         float obj_cx = obj.rect.x + obj.rect.width / 2.0f;
         float obj_cy = obj.rect.y + obj.rect.height / 2.0f;
@@ -276,19 +321,25 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTarget(JNIE
     if (ctor == nullptr) return nullptr;
     if (best_idx < 0) return nullptr;
     const Object& obj = objects[best_idx];
-    jintArray kpArr = env->NewIntArray(all_points[best_idx].size() * 2);
-    std::vector<jint> kpVec;
-    for (const auto& kp : all_points[best_idx]) {
-        kpVec.push_back(static_cast<jint>(kp.x));
-        kpVec.push_back(static_cast<jint>(kp.y));
+    
+    // 检查关键点数组是否有效
+    if (all_points.empty() || best_idx >= all_points.size() || all_points[best_idx].empty()) {
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "关键点数组无效，返回null");
+        return nullptr;
     }
-    env->SetIntArrayRegion(kpArr, 0, kpVec.size(), kpVec.data());
-    // ====== 角度计算（与JNI一致，含风险排查） ======
-    // 置信度阈值由接口参数传入
-    // float keypointScoreThresh
+    
+    // 角度补偿机制 - 基于角度是否为NaN
+    static int trunk_angle_nan_count = 0;
+    static int ankle_angle_nan_count = 0;
+    static float last_angleTrunkX = NAN, last_angleTrunkY = NAN, last_angleAnkleX = NAN, last_angleAnkleY = NAN;
+    // 是否存在上一帧角度，如果不加此判断，则角度补偿机制会一直补偿
+    static bool has_last_angles = false;
+    
+    // 先计算当前帧的角度
+    std::vector<int> head_indices = {0, 1, 2, 3, 4};
+    std::vector<int> trunk_indices = {5, 6, 11, 12};
 
     // 头部重心
-    std::vector<int> head_indices = {0, 1, 2, 3, 4};
     float sum_x = 0, sum_y = 0, sum_score = 0;
     int valid_head = 0;
     for (int idx : head_indices) {
@@ -308,7 +359,6 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTarget(JNIE
     }
 
     // 躯干重心
-    std::vector<int> trunk_indices = {5, 6, 11, 12};
     sum_x = sum_y = sum_score = 0;
     int valid_trunk = 0;
     for (int idx : trunk_indices) {
@@ -340,8 +390,30 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTarget(JNIE
         ankle_center.x = ankle_center.y = NAN;
     }
 
-    // 角度变量提前赋NAN
+    // 计算当前帧的角度
+    /*
+     * 角度计算公式：
+     * 躯干角度：atan2(dy_trunk, dx_trunk) * 180.0f / CV_PI;
+     * 脚踝角度：atan2(dy2, dx2) * 180.0f / CV_PI;
+     * 其中：
+     * dx_trunk = trunk_gravity.x - head_gravity.x;
+     * dy_trunk = trunk_gravity.y - head_gravity.y;
+     * dx2 = ankle_center.x - head_gravity.x;
+     * dy2 = ankle_center.y - head_gravity.y;
+     * 
+     * 角度补偿机制：
+     * 如果当前帧的角度为NaN，则使用上一帧的角度
+     * 如果当前帧的角度为有效，则重置计数器
+     * 如果当前帧的角度为无效，则不进行补偿
+     * 
+     * angleTrunkX：头部重心-躯干角度X
+     * angleTrunkY：头部重心-躯干角度Y
+     * angleAnkleX：头部重心-脚踝角度X
+     * angleAnkleY：头部重心-脚踝角度Y
+    
+    */
     float angleTrunkX = NAN, angleTrunkY = NAN, angleAnkleX = NAN, angleAnkleY = NAN;
+    
     if (trunk_valid) {
         float dx_trunk = trunk_gravity.x - head_gravity.x;
         float dy_trunk = trunk_gravity.y - head_gravity.y;
@@ -354,6 +426,54 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTarget(JNIE
         angleAnkleX = atan2(dy2, dx2) * 180.0f / CV_PI;
         angleAnkleY = atan2(dx2, dy2) * 180.0f / CV_PI;
     }
+
+    // 分别检查躯干角度和脚踝角度是否为NaN
+    bool trunk_angle_is_nan = !std::isfinite(angleTrunkX) || !std::isfinite(angleTrunkY);
+    bool ankle_angle_is_nan = !std::isfinite(angleAnkleX) || !std::isfinite(angleAnkleY);
+    
+    // 头部重心-躯干角度补偿
+    if (trunk_angle_is_nan && has_last_angles && trunk_angle_nan_count < max_angle_nan_frames) {
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "躯干角度补偿: 检测到NaN角度，使用上一帧躯干角度, NaN计数: %d/%d", trunk_angle_nan_count, max_angle_nan_frames);
+        angleTrunkX = last_angleTrunkX;
+        angleTrunkY = last_angleTrunkY;
+        trunk_angle_nan_count++;
+    } else {
+        // 保存当前帧的躯干角度用于下次补偿
+        last_angleTrunkX = angleTrunkX;
+        last_angleTrunkY = angleTrunkY;
+        has_last_angles = true; // 确保有上一帧角度
+        
+        if (!trunk_angle_is_nan) {
+            // 躯干角度有效，重置计数器
+            trunk_angle_nan_count = 0;
+        }
+    }
+    
+    // 头部重心-脚踝角度补偿
+    if (ankle_angle_is_nan && has_last_angles && ankle_angle_nan_count < max_angle_nan_frames) {
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "脚踝角度补偿: 检测到NaN角度，使用上一帧脚踝角度, NaN计数: %d/%d", ankle_angle_nan_count, max_angle_nan_frames);
+        angleAnkleX = last_angleAnkleX;
+        angleAnkleY = last_angleAnkleY;
+        ankle_angle_nan_count++;
+    } else {
+        // 保存当前帧的脚踝角度用于下次补偿
+        last_angleAnkleX = angleAnkleX;
+        last_angleAnkleY = angleAnkleY;
+        
+        if (!ankle_angle_is_nan) {
+            // 脚踝角度有效，重置计数器
+            ankle_angle_nan_count = 0;
+        }
+    }
+    
+    jintArray kpArr = env->NewIntArray(all_points[best_idx].size() * 2);
+    std::vector<jint> kpVec;
+    for (const auto& kp : all_points[best_idx]) {
+        kpVec.push_back(static_cast<jint>(kp.x));
+        kpVec.push_back(static_cast<jint>(kp.y));
+    }
+    env->SetIntArrayRegion(kpArr, 0, kpVec.size(), kpVec.data());
+    
     // 直接将这些角度返回给Java端，Java端用Float.isNaN判断有效性
 
     // JNI对象构造
@@ -369,5 +489,31 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTarget(JNIE
 
     return jArr;
 }
+
+// 设置最大检测丢失帧数
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetMaxLostFrames(JNIEnv*, jobject, jint value) {
+    max_lost_frames = value;
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置最大检测丢失帧数: %d", max_lost_frames);
+}
+
+// 设置最大角度丢失帧数
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetMaxAngleNanFrames(JNIEnv*, jobject, jint value) {
+    max_angle_nan_frames = value;
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置最大角度丢失帧数: %d", max_angle_nan_frames);
+}
+
+// 设置最大面积占比
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetMaxPersonAreaRatio(JNIEnv*, jobject, jfloat value) {
+    if (value > 0.0f && value < 1.0f) {
+        max_person_area_ratio = value;
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置最大面积占比: %.2f", max_person_area_ratio);
+    } else {
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "非法面积占比参数: %.2f，未生效", value);
+    }
+}
+
 
 }
