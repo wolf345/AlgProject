@@ -16,7 +16,7 @@ public:
     void set_use_gpu(bool use_gpu);
     int detect(const cv::Mat& bgr, std::vector<Object>& objects, float det_thresh);
     int detect_pose(const cv::Mat& bgr, const Object& obj, std::vector<keypoint>& points);
-    int detect_and_pose(const cv::Mat& bgr, std::vector<Object>& objects, std::vector<std::vector<keypoint>>& all_points, float det_thresh); // 兼容老接口
+    int detect_and_pose(const cv::Mat& bgr, std::vector<Object>& objects, std::vector<std::vector<keypoint>>& all_points, float det_thresh=0.35f); // 兼容老接口
     
 
   

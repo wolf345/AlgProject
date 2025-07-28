@@ -470,6 +470,188 @@ cv::Mat image_demo_mat(PoseDetectAPI &pose_api, const cv::Mat &input_image)
 }
 
 // 主目标推理与可视化（仿照image_demo_mat）
+// 主目标推理与可视化（仿照image_demo_mat）
+cv::Mat main_target_demo_all(PoseDetectAPI &pose_api, const cv::Mat &input_image, float detThresh, float keypointScoreThresh)
+{
+    static std::vector<Object> last_objects_main;
+    static std::vector<std::vector<keypoint>> last_all_points_main;
+    static int lost_count_main = 0;
+    static int max_lost_frames = 5;
+    static float max_person_area_ratio = 0.8f;
+
+    std::vector<Object> objects;
+    std::vector<std::vector<keypoint>> all_points;
+    cv::Mat image = input_image.clone();
+
+    // 1. 推理
+    pose_api.detect_and_pose(image, objects, all_points, detThresh);
+
+    // 2. 检测补偿机制
+    static int last_object_count_main = 0;
+    if (objects.size() != last_object_count_main && lost_count_main < max_lost_frames) {
+        // 补偿
+        objects = last_objects_main;
+        all_points = last_all_points_main;
+        lost_count_main++;
+    } else {
+        // 用新结果
+        last_objects_main = objects;
+        last_all_points_main = all_points;
+        last_object_count_main = objects.size();
+        lost_count_main = 0;
+    }
+
+    // 3. 面积过滤+主目标选择
+    int width = image.cols, height = image.rows;
+    float cx = width / 2.0f, cy = height / 2.0f;
+    int best_idx = -1;
+    float best_score = 1e9, best_area = 0;
+    std::cout << "objects.size(): " << objects.size() << std::endl;
+    for (size_t i = 0; i < objects.size(); ++i) {
+        float image_area = width * height;
+        float object_area = objects[i].rect.width * objects[i].rect.height;
+        float area_ratio = object_area / image_area;
+        if (area_ratio > max_person_area_ratio) continue;
+        float obj_cx = objects[i].rect.x + objects[i].rect.width / 2.0f;
+        float obj_cy = objects[i].rect.y + objects[i].rect.height / 2.0f;
+        float dist2center = (obj_cx - cx) * (obj_cx - cx) + (obj_cy - cy) * (obj_cy - cy);
+        float area = objects[i].rect.width * objects[i].rect.height;
+        float score = dist2center - area * 0.01f;
+        if (score < best_score || (fabs(score - best_score) < 1e-3 && area > best_area)) {
+            best_score = score;
+            best_area = area;
+            best_idx = i;
+        }
+    }
+    if (best_idx < 0) return image; // 没有主目标
+
+    // 4. 可视化（骨架、关键点、角度等，仿照image_demo_mat）
+    const int num_joints = 18;
+    int skele_index[][2] = {
+        {0, 1}, {0, 2}, {1, 3}, {2, 4}, {0, 5}, {0, 6}, {5, 6}, {5, 7}, {7, 9},
+        {6, 8}, {8, 10}, {11, 12}, {5, 11}, {11, 13}, {13, 15}, {6, 12}, {12, 14}, {14, 16}
+    };
+    int color_index[][3] = {
+        {255, 0, 0}, {0, 0, 255}, {255, 0, 0}, {0, 0, 255}, {255, 0, 0}, {0, 0, 255},
+        {0, 255, 0}, {255, 0, 0}, {255, 0, 0}, {0, 0, 255}, {0, 0, 255}, {0, 255, 0},
+        {255, 0, 0}, {255, 0, 0}, {255, 0, 0}, {0, 0, 255}, {0, 0, 255}, {0, 0, 255}
+    };
+    const auto& points = all_points[best_idx];
+    // 画检测框
+    cv::rectangle(image, objects[best_idx].rect, cv::Scalar(0,255,0), 2);
+    // 画骨架线
+    for (int j = 0; j < num_joints; j++) {
+        int idx1 = skele_index[j][0];
+        int idx2 = skele_index[j][1];
+        if (points[idx1].score > 0.35 && points[idx2].score > 0.35) {
+            cv::line(image,
+                     cv::Point(int(points[idx1].x+0.5f), int(points[idx1].y+0.5f)),
+                     cv::Point(int(points[idx2].x+0.5f), int(points[idx2].y+0.5f)),
+                     cv::Scalar(color_index[j][0], color_index[j][1], color_index[j][2]), 2);
+        }
+    }
+    // 画关键点
+    for (int j = 0; j < num_joints; j++) {
+        if (points[j].score > 0.35) {
+            cv::Point pt(int(points[j].x+0.5f), int(points[j].y+0.5f));
+            cv::circle(image, pt, 3, cv::Scalar(100,255,150), -1);
+            cv::putText(image, std::to_string(j), pt + cv::Point(5, -5), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,0,255), 1);
+        }
+    }
+    // ====== 角度计算与可视化 ======
+    std::vector<int> head_indices = {0, 1, 2, 3, 4};
+    std::vector<int> trunk_indices = {5, 6, 11, 12};
+    cv::Point2f head_gravity(0,0), trunk_gravity(0,0), ankle_center(0,0);
+    float sum_x = 0, sum_y = 0, sum_score = 0;
+    int valid_head = 0;
+    for (int idx : head_indices) {
+        if (idx < points.size() && points[idx].score > 0.35) {
+            sum_x += points[idx].x * points[idx].score;
+            sum_y += points[idx].y * points[idx].score;
+            sum_score += points[idx].score;
+            valid_head++;
+        }
+    }
+    if (valid_head < 2) {
+        cv::putText(image, "Head keypoint low conf, angle invalid", cv::Point(30, 100), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,0,255), 2);
+        return image;
+    }
+    head_gravity.x = sum_x / sum_score;
+    head_gravity.y = sum_y / sum_score;
+    sum_x = sum_y = sum_score = 0;
+    int valid_trunk = 0;
+    for (int idx : trunk_indices) {
+        if (idx < points.size() && points[idx].score > 0.35) {
+            sum_x += points[idx].x * points[idx].score;
+            sum_y += points[idx].y * points[idx].score;
+            sum_score += points[idx].score;
+            valid_trunk++;
+        }
+    }
+    bool trunk_valid = (valid_trunk >= 2);
+    bool ankle_valid = (points.size() > 16 && points[15].score > 0.35 && points[16].score > 0.35);
+    if (!trunk_valid) {
+        cv::putText(image, "Trunk keypoint low conf, angle invalid", cv::Point(30, 130), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,0,255), 2);
+    }
+    if (!ankle_valid) {
+        cv::putText(image, "Ankle keypoint low conf, angle invalid", cv::Point(30, 160), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,0,255), 2);
+    }
+    if (trunk_valid) {
+        trunk_gravity.x = sum_x / sum_score;
+        trunk_gravity.y = sum_y / sum_score;
+    } else {
+        trunk_gravity.x = trunk_gravity.y = NAN;
+    }
+    if (ankle_valid) {
+        ankle_center.x = (points[15].x + points[16].x) / 2.0f;
+        ankle_center.y = (points[15].y + points[16].y) / 2.0f;
+    } else {
+        ankle_center.x = ankle_center.y = NAN;
+    }
+    float angleTrunkX = NAN, angleTrunkY = NAN, angleAnkleX = NAN, angleAnkleY = NAN;
+    if (trunk_valid) {
+        float dx_trunk = trunk_gravity.x - head_gravity.x;
+        float dy_trunk = trunk_gravity.y - head_gravity.y;
+        angleTrunkX = atan2(dy_trunk, dx_trunk) * 180.0f / CV_PI;
+        angleTrunkY = atan2(dx_trunk, dy_trunk) * 180.0f / CV_PI;
+    }
+    if (ankle_valid) {
+        float dx2 = ankle_center.x - head_gravity.x;
+        float dy2 = ankle_center.y - head_gravity.y;
+        angleAnkleX = atan2(dy2, dx2) * 180.0f / CV_PI;
+        angleAnkleY = atan2(dx2, dy2) * 180.0f / CV_PI;
+    }
+    std::string trunkX_text = "TrunkX: " + std::to_string(angleTrunkX);
+    std::string trunkY_text = "TrunkY: " + std::to_string(angleTrunkY);
+    std::string ankleX_text = "AnkleX: " + std::to_string(angleAnkleX);
+    std::string ankleY_text = "AnkleY: " + std::to_string(angleAnkleY);
+    cv::putText(image, trunkX_text, head_gravity + cv::Point2f(0, 0), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,0,255), 1);
+    cv::putText(image, trunkY_text, head_gravity + cv::Point2f(0, 20), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,128,255), 1);
+    cv::putText(image, ankleX_text, head_gravity + cv::Point2f(0, 40), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(255,0,0), 1);
+    cv::putText(image, ankleY_text, head_gravity + cv::Point2f(0, 60), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,255,0), 1);
+    if (head_gravity.x > 0 && head_gravity.y > 0 && trunk_gravity.x > 0 && trunk_gravity.y > 0)
+        cv::line(image, head_gravity, trunk_gravity, cv::Scalar(0,0,255), 2); // 红色：头-躯干
+    if (head_gravity.x > 0 && head_gravity.y > 0 && ankle_center.x > 0 && ankle_center.y > 0)
+        cv::line(image, head_gravity, ankle_center, cv::Scalar(0,255,0), 2); // 绿色：头-脚踝
+    int axis_len = 80;
+    cv::arrowedLine(image, cv::Point(20, 20), cv::Point(20 + axis_len, 20), cv::Scalar(255, 0, 255), 2, cv::LINE_AA, 0, 0.2); // x轴
+    cv::arrowedLine(image, cv::Point(20, 20), cv::Point(20, 20 + axis_len), cv::Scalar(0, 255, 255), 2, cv::LINE_AA, 0, 0.2); // y轴
+    cv::putText(image, "x", cv::Point(20 + axis_len + 5, 25), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255,0,255), 2);
+    cv::putText(image, "y", cv::Point(10, 20 + axis_len + 20), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,255,255), 2);
+    int line_axis_len = 60;
+    if (std::isfinite(angleTrunkX)) {
+        float trunkx_rad = angleTrunkX * CV_PI / 180.0f;
+        cv::Point trunkx_end(20 + int(line_axis_len * cos(trunkx_rad)), 20 + int(line_axis_len * sin(trunkx_rad)));
+        cv::arrowedLine(image, cv::Point(20, 20), trunkx_end, cv::Scalar(0,0,255), 1, cv::LINE_AA, 0, 0.2);
+    }
+    if (std::isfinite(angleAnkleX)) {
+        float anklex_rad = angleAnkleX * CV_PI / 180.0f;
+        cv::Point anklex_end(20 + int(line_axis_len * cos(anklex_rad)), 20 + int(line_axis_len * sin(anklex_rad)));
+        cv::arrowedLine(image, cv::Point(20, 20), anklex_end, cv::Scalar(0,255,0), 1, cv::LINE_AA, 0, 0.2);
+    }
+    return image;
+}
+
 cv::Mat main_target_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, float detThresh, float keypointScoreThresh)
 {
     static std::vector<Object> last_objects_main;
@@ -797,61 +979,61 @@ cv::Mat all_targets_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, fl
     return image;
 }
 
-int webcam_demo(PoseDetectAPI &pose_api, int cam_id)
-{
-    cv::Mat bgr;
-    cv::VideoCapture cap(cam_id, cv::CAP_V4L2);
-    std::vector<std::vector<keypoint>> all_points;
-    std::vector<Object> objects;
-    static std::deque<float> foot_y_history;
-    const int window_size = 5;
-    static int jump_count = 0;
-    enum JumpState { STANDING, JUMPING, IN_AIR };
-    static JumpState state = STANDING;
-    const float jump_threshold = 40.0f;
-    const float land_threshold = 20.0f;
-    while (true)
-    {
-        cap >> bgr;
-        pose_api.detect_and_pose(bgr, objects, all_points);
-        for (size_t i = 0; i < objects.size(); i++)
-        {
-            // 跳跃检测逻辑
-            if (all_points[i].size() >= 17 && all_points[i][15].score > 0.35 && all_points[i][16].score > 0.35)
-            {
-                float foot_y = (all_points[i][15].y + all_points[i][16].y) / 2.0f;
-                foot_y_history.push_back(foot_y);
-                if (foot_y_history.size() > window_size) foot_y_history.pop_front();
-                float avg_foot_y = std::accumulate(foot_y_history.begin(), foot_y_history.end(), 0.0f) / foot_y_history.size();
-                if (state == STANDING && (avg_foot_y - foot_y) > jump_threshold)
-                {
-                    state = JUMPING;
-                    jump_count++;
-                }
-                if (state == JUMPING && (foot_y - avg_foot_y) > land_threshold)
-                {
-                    state = STANDING;
-                }
-            }
-        }
-        // 绘制所有检测框和关键点
-        for (size_t i = 0; i < objects.size(); ++i) {
-            cv::rectangle(bgr, objects[i].rect, cv::Scalar(0,255,0), 2);
-            for (const auto& pt : all_points[i]) {
-                if (pt.score > 0.35)
-                    cv::circle(bgr, cv::Point(int(pt.x+0.5f), int(pt.y+0.5f)), 3, cv::Scalar(100,255,150), -1);
-            }
-        }
-        // 显示跳跃次数
-        char count_text[32];
-        sprintf(count_text, "Jump Count: %d", jump_count);
-        cv::putText(bgr, count_text, cv::Point(30, 60), cv::FONT_HERSHEY_SIMPLEX, 1.0, cv::Scalar(0, 0, 255), 2);
-        draw_fps(bgr);
-        cv::imshow("test", bgr);
-        cv::waitKey(1);
-    }
-    return 0;
-}
+// int webcam_demo(PoseDetectAPI &pose_api, int cam_id)
+// {
+//     cv::Mat bgr;
+//     cv::VideoCapture cap(cam_id, cv::CAP_V4L2);
+//     std::vector<std::vector<keypoint>> all_points;
+//     std::vector<Object> objects;
+//     static std::deque<float> foot_y_history;
+//     const int window_size = 5;
+//     static int jump_count = 0;
+//     enum JumpState { STANDING, JUMPING, IN_AIR };
+//     static JumpState state = STANDING;
+//     const float jump_threshold = 40.0f;
+//     const float land_threshold = 20.0f;
+//     while (true)
+//     {
+//         cap >> bgr;
+//         pose_api.detect_and_pose(bgr, objects, all_points);
+//         for (size_t i = 0; i < objects.size(); i++)
+//         {
+//             // 跳跃检测逻辑
+//             if (all_points[i].size() >= 17 && all_points[i][15].score > 0.35 && all_points[i][16].score > 0.35)
+//             {
+//                 float foot_y = (all_points[i][15].y + all_points[i][16].y) / 2.0f;
+//                 foot_y_history.push_back(foot_y);
+//                 if (foot_y_history.size() > window_size) foot_y_history.pop_front();
+//                 float avg_foot_y = std::accumulate(foot_y_history.begin(), foot_y_history.end(), 0.0f) / foot_y_history.size();
+//                 if (state == STANDING && (avg_foot_y - foot_y) > jump_threshold)
+//                 {
+//                     state = JUMPING;
+//                     jump_count++;
+//                 }
+//                 if (state == JUMPING && (foot_y - avg_foot_y) > land_threshold)
+//                 {
+//                     state = STANDING;
+//                 }
+//             }
+//         }
+//         // 绘制所有检测框和关键点
+//         for (size_t i = 0; i < objects.size(); ++i) {
+//             cv::rectangle(bgr, objects[i].rect, cv::Scalar(0,255,0), 2);
+//             for (const auto& pt : all_points[i]) {
+//                 if (pt.score > 0.35)
+//                     cv::circle(bgr, cv::Point(int(pt.x+0.5f), int(pt.y+0.5f)), 3, cv::Scalar(100,255,150), -1);
+//             }
+//         }
+//         // 显示跳跃次数
+//         char count_text[32];
+//         sprintf(count_text, "Jump Count: %d", jump_count);
+//         cv::putText(bgr, count_text, cv::Point(30, 60), cv::FONT_HERSHEY_SIMPLEX, 1.0, cv::Scalar(0, 0, 255), 2);
+//         draw_fps(bgr);
+//         cv::imshow("test", bgr);
+//         cv::waitKey(1);
+//     }
+//     return 0;
+// }
 
 int main(int argc, char **argv)
 {
@@ -870,7 +1052,7 @@ int main(int argc, char **argv)
         case 0:
         {
             int cam_id = atoi(argv[2]);
-            webcam_demo(pose_api, cam_id);
+            //webcam_demo(pose_api, cam_id);
             break;
         }
         case 1:
