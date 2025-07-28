@@ -475,7 +475,7 @@ cv::Mat main_target_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, fl
     static std::vector<Object> last_objects_main;
     static std::vector<std::vector<keypoint>> last_all_points_main;
     static int lost_count_main = 0;
-    static int max_lost_frames = 5;
+    static int max_lost_frames = 15;
     static float max_person_area_ratio = 0.8f;
 
     std::vector<Object> objects;
@@ -860,7 +860,7 @@ int main(int argc, char **argv)
     PoseDetectAPI pose_api;
     pose_api.set_use_gpu(true);
     pose_api.init("../models/person-det-nano.param", "../models/person-det-nano.bin", 
-                    "../models/person-pose-s.param", "../models/person-pose-s.bin");
+                    "../models/person-pose-t.param", "../models/person-pose-t.bin");
     
     switch (atoi(argv[1]))
     {
@@ -946,7 +946,7 @@ int main(int argc, char **argv)
                 cv::Mat result = main_target_demo(pose_api, frame, 0.25f, 0.35f);
                 writer.write(result);
                 cv::imshow("result", result);
-                if (cv::waitKey(20) == 27) break; // 按ESC退出
+                if (cv::waitKey(1) == 27) break; // 按ESC退出
             }
             cap.release();
             writer.release();

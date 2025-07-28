@@ -24,6 +24,26 @@ PoseDetectAPI::~PoseDetectAPI() = default;
 // }
 
 
+int PoseDetectAPI::detect(const cv::Mat& bgr, std::vector<Object>& objects, float det_thresh) {
+    int64 start = cv::getTickCount();
+    det.detect(bgr, objects, det_thresh);
+    int64 end = cv::getTickCount();
+    double det_time = (end - start) * 1000.0 / cv::getTickFrequency();
+    std::cout << "检测 objects 个数: " << objects.size() << std::endl;
+    std::cout << "检测耗时: " << det_time << " ms" << std::endl;
+    return 0;
+}
+
+int PoseDetectAPI::detect_pose(const cv::Mat& bgr, const Object& obj, std::vector<keypoint>& points) {
+    int64 start = cv::getTickCount();
+    cv::Rect rect_int = obj.rect;
+    pose.detect_pose(bgr, rect_int, points);
+    int64 end = cv::getTickCount();
+    double pose_time = (end - start) * 1000.0 / cv::getTickFrequency();
+    std::cout << "pose耗时: " << pose_time << " ms" << std::endl;
+    return 0;
+}
+
 int PoseDetectAPI::detect_and_pose(const cv::Mat& bgr, std::vector<Object>& objects, std::vector<std::vector<keypoint>>& all_points, float det_thresh) {
     // 检测耗时
     int64 start = cv::getTickCount();

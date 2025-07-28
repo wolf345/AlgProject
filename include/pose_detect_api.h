@@ -14,7 +14,9 @@ public:
     int load(bool use_gpu = false);
     bool init(const char* detectParamPath, const char* detectBinPath, const char* poseParamPath, const char* poseBinPath);
     void set_use_gpu(bool use_gpu);
-    int detect_and_pose(const cv::Mat& bgr, std::vector<Object>& objects, std::vector<std::vector<keypoint>>& all_points, float det_thresh=0.25f);
+    int detect(const cv::Mat& bgr, std::vector<Object>& objects, float det_thresh);
+    int detect_pose(const cv::Mat& bgr, const Object& obj, std::vector<keypoint>& points);
+    int detect_and_pose(const cv::Mat& bgr, std::vector<Object>& objects, std::vector<std::vector<keypoint>>& all_points, float det_thresh); // 兼容老接口
     
 
   

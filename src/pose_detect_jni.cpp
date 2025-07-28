@@ -6,8 +6,8 @@
 #include <android/log.h>
 
 // 全局补偿参数
-static int max_lost_frames = 3; // 默认最大丢失帧数
-static int max_angle_nan_frames = 3; // 默认最大角度NaN帧数
+static int max_lost_frames = 5; // 默认最大丢失帧数
+static int max_angle_nan_frames = 5; // 默认最大角度NaN帧数
 
 // 全局面积阈值，默认0.8
 static float max_person_area_ratio = 0.8f;
@@ -260,31 +260,27 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTarget(JNIE
     cv::Mat img3;
     cv::cvtColor(img4, img3, cv::COLOR_BGRA2BGR);
     env->ReleaseIntArrayElements(pixelArray, pixels, 0);
-    // 2. 推理
+    // 2. 检测
     std::vector<Object> objects;
-    std::vector<std::vector<keypoint>> all_points;
-    api->detect_and_pose(img3, objects, all_points, detThresh);
+    api->detect(img3, objects, detThresh);
+    
     
     // 3. 检测补偿机制
     static std::vector<Object> last_objects_main;
     static int lost_count_main = 0;
+    static int last_object_count_main = 0;
 
-    // 检测后补偿
-    if (objects.size() == 0 && !last_objects_main.empty() && lost_count_main < max_lost_frames) {
+    // 检测后补偿 - 基于objects数量变化
+    if (objects.size() != last_object_count_main && lost_count_main < max_lost_frames) {
+        // 补偿
         objects = last_objects_main;
         lost_count_main++;
-        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "姿态检测补偿(MainTarget): 使用上一帧结果, 丢失计数: %d/%d", lost_count_main, max_lost_frames);
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "检测补偿(MainTarget): 使用上一帧结果, 丢失计数: %d/%d", lost_count_main, max_lost_frames);
     } else {
-        if (objects.size() > 0) {
-            last_objects_main = objects;
-            lost_count_main = 0;
-        }
-    }
-    
-    // 检查目标检测结果与关键点数组是否匹配
-    if (objects.size() != all_points.size()) {
-        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "目标检测结果与关键点数组不匹配: objects=%zu, all_points=%zu", objects.size(), all_points.size());
-        objects.clear(); // 清空objects避免后续错误
+        // 用新结果
+        last_objects_main = objects;
+        last_object_count_main = objects.size();
+        lost_count_main = 0;
     }
     
     // 4. 选择最中心且最大的目标
@@ -313,20 +309,25 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTarget(JNIE
             best_idx = i;
         }
     }
-    // 4. 构造Java返回对象
+    
+    // 4. 对主目标做姿态估计
+    if (best_idx < 0) return nullptr;
+    const Object& obj = objects[best_idx];
+    std::vector<keypoint> points;
+    api->detect_pose(img3, obj, points);
+    
+    // 检查关键点数组是否有效
+    if (points.empty()) {
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "关键点数组无效，返回null");
+        return nullptr;
+    }
+    
+    // 5. 构造Java返回对象
     jclass poseResultCls = env->FindClass("com/example/posedetect/PoseResult");
     if (poseResultCls == nullptr) return nullptr;
     // 注意：构造方法签名要加上两个float
     jmethodID ctor = env->GetMethodID(poseResultCls, "<init>", "(FFFFF[IFFFFFFFF)V");
     if (ctor == nullptr) return nullptr;
-    if (best_idx < 0) return nullptr;
-    const Object& obj = objects[best_idx];
-    
-    // 检查关键点数组是否有效
-    if (all_points.empty() || best_idx >= all_points.size() || all_points[best_idx].empty()) {
-        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "关键点数组无效，返回null");
-        return nullptr;
-    }
     
     // 角度补偿机制 - 基于角度是否为NaN
     static int trunk_angle_nan_count = 0;
@@ -343,10 +344,10 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTarget(JNIE
     float sum_x = 0, sum_y = 0, sum_score = 0;
     int valid_head = 0;
     for (int idx : head_indices) {
-        if (idx < all_points[best_idx].size() && all_points[best_idx][idx].score > keypointScoreThresh) {
-            sum_x += all_points[best_idx][idx].x * all_points[best_idx][idx].score;
-            sum_y += all_points[best_idx][idx].y * all_points[best_idx][idx].score;
-            sum_score += all_points[best_idx][idx].score;
+        if (idx < points.size() && points[idx].score > keypointScoreThresh) {
+            sum_x += points[idx].x * points[idx].score;
+            sum_y += points[idx].y * points[idx].score;
+            sum_score += points[idx].score;
             valid_head++;
         }
     }
@@ -362,10 +363,10 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTarget(JNIE
     sum_x = sum_y = sum_score = 0;
     int valid_trunk = 0;
     for (int idx : trunk_indices) {
-        if (idx < all_points[best_idx].size() && all_points[best_idx][idx].score > keypointScoreThresh) {
-            sum_x += all_points[best_idx][idx].x * all_points[best_idx][idx].score;
-            sum_y += all_points[best_idx][idx].y * all_points[best_idx][idx].score;
-            sum_score += all_points[best_idx][idx].score;
+        if (idx < points.size() && points[idx].score > keypointScoreThresh) {
+            sum_x += points[idx].x * points[idx].score;
+            sum_y += points[idx].y * points[idx].score;
+            sum_score += points[idx].score;
             valid_trunk++;
         }
     }
@@ -379,13 +380,13 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTarget(JNIE
     }
 
     // 脚踝中点
-    bool ankle_valid = (all_points[best_idx].size() > 16 &&
-        all_points[best_idx][15].score > keypointScoreThresh &&
-        all_points[best_idx][16].score > keypointScoreThresh && std::isfinite(head_gravity.x));
+    bool ankle_valid = (points.size() > 16 &&
+        points[15].score > keypointScoreThresh &&
+        points[16].score > keypointScoreThresh && std::isfinite(head_gravity.x));
     cv::Point2f ankle_center(0,0);
     if (ankle_valid) {
-        ankle_center.x = (all_points[best_idx][15].x + all_points[best_idx][16].x) / 2.0f;
-        ankle_center.y = (all_points[best_idx][15].y + all_points[best_idx][16].y) / 2.0f;
+        ankle_center.x = (points[15].x + points[16].x) / 2.0f;
+        ankle_center.y = (points[15].y + points[16].y) / 2.0f;
     } else {
         ankle_center.x = ankle_center.y = NAN;
     }
@@ -466,9 +467,9 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTarget(JNIE
         }
     }
     
-    jintArray kpArr = env->NewIntArray(all_points[best_idx].size() * 2);
+    jintArray kpArr = env->NewIntArray(points.size() * 2);
     std::vector<jint> kpVec;
-    for (const auto& kp : all_points[best_idx]) {
+    for (const auto& kp : points) {
         kpVec.push_back(static_cast<jint>(kp.x));
         kpVec.push_back(static_cast<jint>(kp.y));
     }
