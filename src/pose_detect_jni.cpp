@@ -739,7 +739,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
             );
             if (trunk_distance > gravity_jump_threshold) {
                 gravity_jump_detected = true;
-                jump_info += "躯干重心跳变: " + std::to_string(trunk_distance) + "px ";
+                jump_info += "trunk jump: " + std::to_string(trunk_distance) + "px ";
             }
         }
         
@@ -752,7 +752,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
             );
             if (head_distance > gravity_jump_threshold) {
                 gravity_jump_detected = true;
-                jump_info += "头部重心跳变: " + std::to_string(head_distance) + "px ";
+                jump_info += "head jump: " + std::to_string(head_distance) + "px ";
             }
         }
     }

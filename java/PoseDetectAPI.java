@@ -38,6 +38,7 @@ public class PoseDetectAPI {
     public void setGravityJumpThreshold(float value) {
         nativeSetGravityJumpThreshold(value);
     }
+    
     // // 检测+姿态
     // public PoseResult[] detectAndPose(int[] pixels, int width, int height, float detThresh) {
     //     return nativeDetectAndPose(nativePtr, pixels, width, height, detThresh);

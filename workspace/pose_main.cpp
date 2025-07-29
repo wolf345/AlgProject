@@ -1105,7 +1105,7 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
             );
             if (trunk_distance > gravity_jump_threshold) {
                 gravity_jump_detected = true;
-                jump_info += "躯干重心跳变: " + std::to_string(trunk_distance) + "px ";
+                jump_info += "trunk jump: " + std::to_string(trunk_distance) + "px ";
             }
         }
         
@@ -1118,7 +1118,7 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
             );
             if (head_distance > gravity_jump_threshold) {
                 gravity_jump_detected = true;
-                jump_info += "头部重心跳变: " + std::to_string(head_distance) + "px ";
+                jump_info += "head jump: " + std::to_string(head_distance) + "px ";
             }
         }
     }
