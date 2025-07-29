@@ -470,7 +470,6 @@ cv::Mat image_demo_mat(PoseDetectAPI &pose_api, const cv::Mat &input_image)
 }
 
 // 主目标推理与可视化（仿照image_demo_mat）
-// 主目标推理与可视化（仿照image_demo_mat）
 cv::Mat main_target_demo_all(PoseDetectAPI &pose_api, const cv::Mat &input_image, float detThresh, float keypointScoreThresh)
 {
     static std::vector<Object> last_objects_main;
@@ -979,61 +978,327 @@ cv::Mat all_targets_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, fl
     return image;
 }
 
-// int webcam_demo(PoseDetectAPI &pose_api, int cam_id)
-// {
-//     cv::Mat bgr;
-//     cv::VideoCapture cap(cam_id, cv::CAP_V4L2);
-//     std::vector<std::vector<keypoint>> all_points;
-//     std::vector<Object> objects;
-//     static std::deque<float> foot_y_history;
-//     const int window_size = 5;
-//     static int jump_count = 0;
-//     enum JumpState { STANDING, JUMPING, IN_AIR };
-//     static JumpState state = STANDING;
-//     const float jump_threshold = 40.0f;
-//     const float land_threshold = 20.0f;
-//     while (true)
-//     {
-//         cap >> bgr;
-//         pose_api.detect_and_pose(bgr, objects, all_points);
-//         for (size_t i = 0; i < objects.size(); i++)
-//         {
-//             // 跳跃检测逻辑
-//             if (all_points[i].size() >= 17 && all_points[i][15].score > 0.35 && all_points[i][16].score > 0.35)
-//             {
-//                 float foot_y = (all_points[i][15].y + all_points[i][16].y) / 2.0f;
-//                 foot_y_history.push_back(foot_y);
-//                 if (foot_y_history.size() > window_size) foot_y_history.pop_front();
-//                 float avg_foot_y = std::accumulate(foot_y_history.begin(), foot_y_history.end(), 0.0f) / foot_y_history.size();
-//                 if (state == STANDING && (avg_foot_y - foot_y) > jump_threshold)
-//                 {
-//                     state = JUMPING;
-//                     jump_count++;
-//                 }
-//                 if (state == JUMPING && (foot_y - avg_foot_y) > land_threshold)
-//                 {
-//                     state = STANDING;
-//                 }
-//             }
-//         }
-//         // 绘制所有检测框和关键点
-//         for (size_t i = 0; i < objects.size(); ++i) {
-//             cv::rectangle(bgr, objects[i].rect, cv::Scalar(0,255,0), 2);
-//             for (const auto& pt : all_points[i]) {
-//                 if (pt.score > 0.35)
-//                     cv::circle(bgr, cv::Point(int(pt.x+0.5f), int(pt.y+0.5f)), 3, cv::Scalar(100,255,150), -1);
-//             }
-//         }
-//         // 显示跳跃次数
-//         char count_text[32];
-//         sprintf(count_text, "Jump Count: %d", jump_count);
-//         cv::putText(bgr, count_text, cv::Point(30, 60), cv::FONT_HERSHEY_SIMPLEX, 1.0, cv::Scalar(0, 0, 255), 2);
-//         draw_fps(bgr);
-//         cv::imshow("test", bgr);
-//         cv::waitKey(1);
-//     }
-//     return 0;
-// }
+// 主目标推理与可视化（带固定标志点）
+cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat &input_image, float detThresh, float keypointScoreThresh, float fixedPointX, float fixedPointY)
+{
+    static std::vector<Object> last_objects_main_fixed;
+    static int lost_count_main_fixed = 0;
+    static int max_lost_frames = 10;
+    static float max_person_area_ratio = 0.8f;
+    
+    // 重心跳变检测相关静态变量
+    static cv::Point2f last_trunk_gravity(0, 0);
+    static cv::Point2f last_head_gravity(0, 0);
+    static bool has_last_gravity = false;
+    static int frame_count = 0;
+    const float gravity_jump_threshold = 50.0f; // 重心跳跃阈值（像素）
+
+    std::vector<Object> objects;
+    cv::Mat image = input_image.clone();
+
+    // 1. 检测
+    pose_api.detect(image, objects, detThresh);
+
+    // 2. 检测补偿机制
+    static int last_object_count_main_fixed = 0;
+    if (objects.size() != last_object_count_main_fixed && lost_count_main_fixed < max_lost_frames) {
+        // 补偿
+        objects = last_objects_main_fixed;
+        lost_count_main_fixed++;
+        std::cout << "检测补偿(MainTargetFixed): 使用上一帧结果, 丢失计数: " << lost_count_main_fixed << "/" << max_lost_frames << std::endl;
+    } else {
+        // 用新结果
+        last_objects_main_fixed = objects;
+        last_object_count_main_fixed = objects.size();
+        lost_count_main_fixed = 0;
+    }
+
+    // 3. 面积过滤+主目标选择
+    int width = image.cols, height = image.rows;
+    float cx = width / 2.0f, cy = height / 2.0f;
+    int best_idx = -1;
+    float best_score = 1e9, best_area = 0;
+    std::cout << "objects.size(): " << objects.size() << std::endl;
+    for (size_t i = 0; i < objects.size(); ++i) {
+        float image_area = width * height;
+        float object_area = objects[i].rect.width * objects[i].rect.height;
+        float area_ratio = object_area / image_area;
+        if (area_ratio > max_person_area_ratio) continue;
+        float obj_cx = objects[i].rect.x + objects[i].rect.width / 2.0f;
+        float obj_cy = objects[i].rect.y + objects[i].rect.height / 2.0f;
+        float dist2center = (obj_cx - cx) * (obj_cx - cx) + (obj_cy - cy) * (obj_cy - cy);
+        float area = objects[i].rect.width * objects[i].rect.height;
+        float score = dist2center - area * 0.01f;
+        if (score < best_score || (fabs(score - best_score) < 1e-3 && area > best_area)) {
+            best_score = score;
+            best_area = area;
+            best_idx = i;
+        }
+    }
+    
+    // 4. 对主目标做姿态估计
+    if (best_idx < 0) return image; // 没有主目标
+    
+    const Object& obj = objects[best_idx];
+    std::vector<keypoint> points;
+    pose_api.detect_pose(image, obj, points);
+    
+    if (points.empty()) return image; // 姿态估计失败
+
+    // ====== 角度计算与可视化（以固定标志点为参考点） ======
+    std::vector<int> head_indices = {0, 1, 2, 3, 4};
+    std::vector<int> trunk_indices = {5, 6, 11, 12};
+    cv::Point2f head_gravity(0,0), trunk_gravity(0,0);
+    
+    // 头部重心计算
+    float sum_x = 0, sum_y = 0, sum_score = 0;
+    int valid_head = 0;
+    for (int idx : head_indices) {
+        if (idx < points.size() && points[idx].score > keypointScoreThresh) {
+            sum_x += points[idx].x * points[idx].score;
+            sum_y += points[idx].y * points[idx].score;
+            sum_score += points[idx].score;
+            valid_head++;
+        }
+    }
+    if (valid_head < 2) {
+        cv::putText(image, "Head keypoint low conf, angle invalid", cv::Point(30, 100), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,0,255), 2);
+        return image;
+    }
+    head_gravity.x = sum_x / sum_score;
+    head_gravity.y = sum_y / sum_score;
+    
+    // 躯干重心计算
+    sum_x = sum_y = sum_score = 0;
+    int valid_trunk = 0;
+    for (int idx : trunk_indices) {
+        if (idx < points.size() && points[idx].score > keypointScoreThresh) {
+            sum_x += points[idx].x * points[idx].score;
+            sum_y += points[idx].y * points[idx].score;
+            sum_score += points[idx].score;
+            valid_trunk++;
+        }
+    }
+    bool trunk_valid = (valid_trunk >= 2);
+    if (!trunk_valid) {
+        cv::putText(image, "Trunk keypoint low conf, angle invalid", cv::Point(30, 130), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,0,255), 2);
+    }
+    if (trunk_valid) {
+        trunk_gravity.x = sum_x / sum_score;
+        trunk_gravity.y = sum_y / sum_score;
+    } else {
+        trunk_gravity.x = trunk_gravity.y = NAN;
+    }
+
+    // 重心跳变检测（在角度计算之前）
+    frame_count++;
+    bool gravity_jump_detected = false;
+    std::string jump_info = "";
+    
+    if (has_last_gravity) {
+        // 检查躯干重心跳变
+        if (std::isfinite(trunk_gravity.x) && std::isfinite(trunk_gravity.y) && 
+            std::isfinite(last_trunk_gravity.x) && std::isfinite(last_trunk_gravity.y)) {
+            float trunk_distance = std::sqrt(
+                std::pow(trunk_gravity.x - last_trunk_gravity.x, 2) + 
+                std::pow(trunk_gravity.y - last_trunk_gravity.y, 2)
+            );
+            if (trunk_distance > gravity_jump_threshold) {
+                gravity_jump_detected = true;
+                jump_info += "躯干重心跳变: " + std::to_string(trunk_distance) + "px ";
+            }
+        }
+        
+        // 检查头部重心跳变
+        if (std::isfinite(head_gravity.x) && std::isfinite(head_gravity.y) && 
+            std::isfinite(last_head_gravity.x) && std::isfinite(last_head_gravity.y)) {
+            float head_distance = std::sqrt(
+                std::pow(head_gravity.x - last_head_gravity.x, 2) + 
+                std::pow(head_gravity.y - last_head_gravity.y, 2)
+            );
+            if (head_distance > gravity_jump_threshold) {
+                gravity_jump_detected = true;
+                jump_info += "头部重心跳变: " + std::to_string(head_distance) + "px ";
+            }
+        }
+    }
+    
+    // 重心跳变处理：保存当前结果，但标记是否使用上一帧结果
+    static cv::Point2f last_valid_trunk_gravity(0, 0), last_valid_head_gravity(0, 0);
+    static std::vector<keypoint> last_valid_points;
+    static Object last_valid_obj;
+    static bool has_last_valid_results = false;
+    static bool use_previous_frame = false;
+    
+    // 总是保存当前有效结果（如果有效的话）
+    if (trunk_valid && valid_head >= 2) {
+        last_valid_points = points;
+        last_valid_obj = obj;
+        last_valid_trunk_gravity = trunk_gravity;
+        last_valid_head_gravity = head_gravity;
+        has_last_valid_results = true;
+    }
+    
+    // 如果检测到跳变且有上一帧结果，则使用上一帧结果
+    if (gravity_jump_detected && has_last_valid_results) {
+        std::cout << "*** 重心跳变检测到！帧号: " << frame_count << " - " << jump_info << "***" << std::endl;
+        std::cout << "使用上一帧的关键点、object和重心" << std::endl;
+        
+        // 使用上一帧的结果
+        points = last_valid_points;
+        trunk_gravity = last_valid_trunk_gravity;
+        head_gravity = last_valid_head_gravity;
+        use_previous_frame = true;
+    } else {
+        use_previous_frame = false;
+    }
+
+    // 5. 可视化（骨架、关键点、角度等）
+    const int num_joints = 18;
+    int skele_index[][2] = {
+        {0, 1}, {0, 2}, {1, 3}, {2, 4}, {0, 5}, {0, 6}, {5, 6}, {5, 7}, {7, 9},
+        {6, 8}, {8, 10}, {11, 12}, {5, 11}, {11, 13}, {13, 15}, {6, 12}, {12, 14}, {14, 16}
+    };
+    int color_index[][3] = {
+        {255, 0, 0}, {0, 0, 255}, {255, 0, 0}, {0, 0, 255}, {255, 0, 0}, {0, 0, 255},
+        {0, 255, 0}, {255, 0, 0}, {255, 0, 0}, {0, 0, 255}, {0, 0, 255}, {0, 255, 0},
+        {255, 0, 0}, {255, 0, 0}, {255, 0, 0}, {0, 0, 255}, {0, 0, 255}, {0, 0, 255}
+    };
+    // 画检测框
+    const Object& display_obj = use_previous_frame ? last_valid_obj : obj;
+    cv::rectangle(image, display_obj.rect, cv::Scalar(0,255,0), 2);
+    // 画骨架线
+    for (int j = 0; j < num_joints; j++) {
+        int idx1 = skele_index[j][0];
+        int idx2 = skele_index[j][1];
+        if (points[idx1].score > keypointScoreThresh && points[idx2].score > keypointScoreThresh) {
+            cv::line(image,
+                     cv::Point(int(points[idx1].x+0.5f), int(points[idx1].y+0.5f)),
+                     cv::Point(int(points[idx2].x+0.5f), int(points[idx2].y+0.5f)),
+                     cv::Scalar(color_index[j][0], color_index[j][1], color_index[j][2]), 2);
+        }
+    }
+    // 画关键点
+    for (int j = 0; j < num_joints; j++) {
+        if (points[j].score > keypointScoreThresh) {
+            cv::Point pt(int(points[j].x+0.5f), int(points[j].y+0.5f));
+            cv::circle(image, pt, 3, cv::Scalar(100,255,150), -1);
+            cv::putText(image, std::to_string(j), pt + cv::Point(5, -5), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,0,255), 1);
+        }
+    }
+    
+    // 角度计算（以固定标志点为参考点）
+    float angleTrunkX = NAN, angleTrunkY = NAN, angleHeadX = NAN, angleHeadY = NAN;
+    
+    if (trunk_valid) {
+        float dx_trunk = trunk_gravity.x - fixedPointX;
+        float dy_trunk = trunk_gravity.y - fixedPointY;
+        angleTrunkX = atan2(dy_trunk, dx_trunk) * 180.0f / CV_PI;
+        angleTrunkY = atan2(dx_trunk, dy_trunk) * 180.0f / CV_PI;
+    }
+    
+    if (valid_head >= 2 && std::isfinite(head_gravity.x)) {
+        float dx_head = head_gravity.x - fixedPointX;
+        float dy_head = head_gravity.y - fixedPointY;
+        angleHeadX = atan2(dy_head, dx_head) * 180.0f / CV_PI;
+        angleHeadY = atan2(dx_head, dy_head) * 180.0f / CV_PI;
+    }
+
+    // 显示角度信息
+    std::string trunkX_text = "Fixed-TrunkX: " + std::to_string(angleTrunkX);
+    std::string trunkY_text = "Fixed-TrunkY: " + std::to_string(angleTrunkY);
+    std::string headX_text = "Fixed-HeadX: " + std::to_string(angleHeadX);
+    std::string headY_text = "Fixed-HeadY: " + std::to_string(angleHeadY);
+    cv::putText(image, trunkX_text, head_gravity + cv::Point2f(0, 0), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,0,255), 1);
+    cv::putText(image, trunkY_text, head_gravity + cv::Point2f(0, 20), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,128,255), 1);
+    cv::putText(image, headX_text, head_gravity + cv::Point2f(0, 40), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(255,0,0), 1);
+    cv::putText(image, headY_text, head_gravity + cv::Point2f(0, 60), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,255,0), 1);
+
+    // 显示固定标志点
+    cv::circle(image, cv::Point(fixedPointX, fixedPointY), 8, cv::Scalar(255,255,0), -1); // 黄色圆点
+    cv::putText(image, "Fixed Point", cv::Point(fixedPointX + 10, fixedPointY - 10), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(255,255,0), 2);
+
+    // 画连线（从固定点到重心）
+    if (head_gravity.x > 0 && head_gravity.y > 0) {
+        cv::line(image, cv::Point(fixedPointX, fixedPointY), head_gravity, cv::Scalar(255,0,255), 5); // 紫色：固定点-头部
+    }
+    if (trunk_gravity.x > 0 && trunk_gravity.y > 0) {
+        cv::line(image, cv::Point(fixedPointX, fixedPointY), trunk_gravity, cv::Scalar(0,255,255), 5); // 青色：固定点-躯干
+    }
+
+    // 画十字形坐标系，并标注象限
+    int img_w = image.cols;
+    int img_h = image.rows;
+    // 坐标原点为图像宽度中心，高度60像素处
+    cv::Point origin(img_w / 2, 60);
+    // x轴长度为图像宽度的3/4
+    int axis_len_x = int(img_w * 0.75f / 2); // 单边长度
+    int axis_len_y = 80; // y轴长度不变
+
+    // 横向线（x轴，左右延伸）——这就是x轴的箭头
+    cv::arrowedLine(image, cv::Point(origin.x - axis_len_x, origin.y), cv::Point(origin.x + axis_len_x, origin.y), cv::Scalar(255, 0, 255), 2, cv::LINE_AA, 0, 0.1);
+    // 纵向线（y轴，上下延伸）——这就是y轴的箭头
+    cv::arrowedLine(image, cv::Point(origin.x, origin.y - axis_len_y), cv::Point(origin.x, origin.y + axis_len_y), cv::Scalar(0, 255, 255), 2, cv::LINE_AA, 0, 0.2);
+
+    // x轴和y轴标记
+    cv::putText(image, "x", cv::Point(origin.x + axis_len_x + 8, origin.y - 5), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255,0,255), 2);
+    cv::putText(image, "-x", cv::Point(origin.x - axis_len_x - 30, origin.y - 5), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255,0,255), 2);
+    cv::putText(image, "y", cv::Point(origin.x + 5, origin.y - axis_len_y - 10), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,255,255), 2);
+    cv::putText(image, "-y", cv::Point(origin.x + 5, origin.y + axis_len_y + 25), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,255,255), 2);
+
+    // 象限标记
+    cv::putText(image, "I", cv::Point(origin.x + axis_len_x/2, origin.y - axis_len_y/2), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0,200,0), 2);
+    cv::putText(image, "II", cv::Point(origin.x - axis_len_x/2 - 25, origin.y - axis_len_y/2), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0,200,0), 2);
+    cv::putText(image, "III", cv::Point(origin.x - axis_len_x/2 - 30, origin.y + axis_len_y/2 + 10), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0,200,0), 2);
+    cv::putText(image, "IV", cv::Point(origin.x + axis_len_x/2, origin.y + axis_len_y/2 + 10), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0,200,0), 2);
+
+    // 画角度指示线（起点随着头部与中心点x差值移动）
+    int line_axis_len = 60;
+    float x_offset = 0.0f;
+    if (head_gravity.x > 0) {
+        x_offset = head_gravity.x - fixedPointX;
+    }
+    cv::Point angle_start(origin.x + int(x_offset), origin.y);
+
+    if (std::isfinite(angleTrunkX)) {
+        float trunkx_rad = angleTrunkX * CV_PI / 180.0f;
+        cv::Point trunkx_end(angle_start.x + int(line_axis_len * cos(trunkx_rad)), angle_start.y + int(line_axis_len * sin(trunkx_rad)));
+        cv::arrowedLine(image, angle_start, trunkx_end, cv::Scalar(0,0,255), 1, cv::LINE_AA, 0, 0.2);
+    }
+    if (std::isfinite(angleHeadX)) {
+        float headx_rad = angleHeadX * CV_PI / 180.0f;
+        cv::Point headx_end(angle_start.x + int(line_axis_len * cos(headx_rad)), angle_start.y + int(line_axis_len * sin(headx_rad)));
+        cv::arrowedLine(image, angle_start, headx_end, cv::Scalar(255,0,0), 1, cv::LINE_AA, 0, 0.2);
+    }
+    // 保存当前重心用于下次检测
+    last_trunk_gravity = trunk_gravity;
+    last_head_gravity = head_gravity;
+    has_last_gravity = true;
+    
+    // 在图像上显示跳变警告（如果检测到跳变）
+    if (gravity_jump_detected) {
+        cv::putText(image, "GRAVITY JUMP DETECTED!", cv::Point(50, 200), cv::FONT_HERSHEY_SIMPLEX, 1.0, cv::Scalar(0,0,255), 3);
+        cv::putText(image, "Frame: " + std::to_string(frame_count), cv::Point(50, 240), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0,0,255), 2);
+        cv::putText(image, jump_info, cv::Point(50, 270), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,0,255), 2);
+        if (use_previous_frame) {
+            cv::putText(image, "Using Previous Frame Results", cv::Point(50, 300), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,0,255), 2);
+        } else {
+            cv::putText(image, "Using Current Frame Results", cv::Point(50, 300), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,255,0), 2);
+        }
+    }
+    
+    // 保存当前重心用于下次检测
+    last_trunk_gravity = trunk_gravity;
+    last_head_gravity = head_gravity;
+    has_last_gravity = true;
+    
+    // 输出角度信息和重心跳变检测结果
+    std::cout << "Frame " << frame_count << " - Fixed Point: (" << fixedPointX << ", " << fixedPointY << ")" << std::endl;
+    std::cout << "angleTrunkX: " << angleTrunkX << " angleTrunkY: " << angleTrunkY << " angleHeadX: " << angleHeadX << " angleHeadY: " << angleHeadY << std::endl;
+    std::cout << "躯干重心: (" << trunk_gravity.x << ", " << trunk_gravity.y << ") 头部重心: (" << head_gravity.x << ", " << head_gravity.y << ")" << std::endl;
+    
+    return image;
+}
 
 int main(int argc, char **argv)
 {
@@ -1165,6 +1430,44 @@ int main(int argc, char **argv)
             while (cap.read(frame)) {
                 // 假设 main_target_demo 支持 cv::Mat 输入输出
                 cv::Mat result = all_targets_demo(pose_api, frame, 0.65f, 0.35f);
+                writer.write(result);
+                cv::imshow("result", result);
+                if (cv::waitKey(0) == 27) break; // 按ESC退出
+            }
+            cap.release();
+            writer.release();
+            cv::destroyAllWindows();
+            break;
+        }
+        case 5:
+        {
+            if (argc != 4) {
+                fprintf(stderr, "For video demo, mode=2, need 4 parameters: %s 2 input_video.mp4 output_video.mp4\n", argv[0]);
+                return -1;
+            }
+            const char* video_path = argv[2];      // 输入视频路径
+            const char* out_video = argv[3];       // 输出视频路径
+
+            cv::VideoCapture cap(video_path);
+            if (!cap.isOpened()) {
+                std::cerr << "无法打开视频文件: " << video_path << std::endl;
+                break;
+            }
+            int width = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_WIDTH));
+            int height = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_HEIGHT));
+            int fps = static_cast<int>(cap.get(cv::CAP_PROP_FPS));
+            if (fps <= 0) fps = 25; // 默认帧率
+            cv::VideoWriter writer(out_video, cv::VideoWriter::fourcc('M','J','P','G'), fps, cv::Size(width, height));
+            if (!writer.isOpened()) {
+                std::cerr << "无法打开输出视频文件: " << out_video << std::endl;
+                break;
+            }
+            cv::Mat frame;
+            while (cap.read(frame)) {
+                // 假设 main_target_demo 支持 cv::Mat 输入输出
+                float fixedPointX = int(width/2);
+                float fixedPointY = int(height);
+                cv::Mat result = main_target_demo_with_fixed_point(pose_api, frame, 0.35f, 0.35f, fixedPointX, fixedPointY);
                 writer.write(result);
                 cv::imshow("result", result);
                 if (cv::waitKey(0) == 27) break; // 按ESC退出
