@@ -538,6 +538,24 @@ cv::Mat main_target_demo_all(PoseDetectAPI &pose_api, const cv::Mat &input_image
     const auto& points = all_points[best_idx];
     // 画检测框
     cv::rectangle(image, objects[best_idx].rect, cv::Scalar(0,255,0), 2);
+    
+    // 在检测框上添加"BEST OBJ"标签
+    std::string best_obj_text = "BEST OBJ";
+    int baseLine = 0;
+    cv::Size label_size = cv::getTextSize(best_obj_text, cv::FONT_HERSHEY_SIMPLEX, 0.8, 2, &baseLine);
+    
+    int x = objects[best_idx].rect.x;
+    int y = objects[best_idx].rect.y - label_size.height - baseLine;
+    if (y < 0)
+        y = 0;
+    if (x + label_size.width > image.cols)
+        x = image.cols - label_size.width;
+    
+    // 绘制标签背景
+    cv::rectangle(image, cv::Rect(cv::Point(x, y), cv::Size(label_size.width, label_size.height + baseLine)), cv::Scalar(0,255,0), -1);
+    
+    // 绘制标签文字
+    cv::putText(image, best_obj_text, cv::Point(x, y + label_size.height), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0,0,0), 2);
     // 画骨架线
     for (int j = 0; j < num_joints; j++) {
         int idx1 = skele_index[j][0];
@@ -703,9 +721,9 @@ cv::Mat main_target_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, fl
     // 4. 对主目标做姿态估计
     if (best_idx < 0) return image; // 没有主目标
     
-    const Object& obj = objects[best_idx];
+    const Object* obj_ptr = &objects[best_idx];
     std::vector<keypoint> points;
-    pose_api.detect_pose(image, obj, points);
+    pose_api.detect_pose(image, *obj_ptr, points);
     
     if (points.empty()) return image; // 姿态估计失败
 
@@ -722,6 +740,24 @@ cv::Mat main_target_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, fl
     };
     // 画检测框
     cv::rectangle(image, objects[best_idx].rect, cv::Scalar(0,255,0), 2);
+    
+    // 在检测框上添加"BEST OBJ"标签
+    std::string best_obj_text = "BEST OBJ";
+    int baseLine = 0;
+    cv::Size label_size = cv::getTextSize(best_obj_text, cv::FONT_HERSHEY_SIMPLEX, 0.8, 2, &baseLine);
+    
+    int x = objects[best_idx].rect.x;
+    int y = objects[best_idx].rect.y - label_size.height - baseLine;
+    if (y < 0)
+        y = 0;
+    if (x + label_size.width > image.cols)
+        x = image.cols - label_size.width;
+    
+    // 绘制标签背景
+    cv::rectangle(image, cv::Rect(cv::Point(x, y), cv::Size(label_size.width, label_size.height + baseLine)), cv::Scalar(0,255,0), -1);
+    
+    // 绘制标签文字
+    cv::putText(image, best_obj_text, cv::Point(x, y + label_size.height), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0,0,0), 2);
     // 画骨架线
     for (int j = 0; j < num_joints; j++) {
         int idx1 = skele_index[j][0];
@@ -991,7 +1027,16 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
     static cv::Point2f last_head_gravity(0, 0);
     static bool has_last_gravity = false;
     static int frame_count = 0;
-    const float gravity_jump_threshold = 50.0f; // 重心跳跃阈值（像素）
+    
+    // 自适应跳跃阈值系统
+    static float gravity_jump_threshold = 50.0f; // 初始阈值
+    static float adaptive_threshold = 50.0f;     // 自适应阈值
+    static int stable_frame_count = 0;           // 稳定帧计数
+    static int jump_frame_count = 0;             // 跳变帧计数
+    static const int min_threshold = 30.0f;      // 最小阈值
+    static const int max_threshold = 100.0f;     // 最大阈值
+    static const int stable_threshold_frames = 10; // 稳定帧数阈值
+    static const int jump_threshold_frames = 3;   // 跳变帧数阈值
 
     std::vector<Object> objects;
     cv::Mat image = input_image.clone();
@@ -1039,9 +1084,9 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
     // 4. 对主目标做姿态估计
     if (best_idx < 0) return image; // 没有主目标
     
-    const Object& obj = objects[best_idx];
+    const Object* obj_ptr = &objects[best_idx];
     std::vector<keypoint> points;
-    pose_api.detect_pose(image, obj, points);
+    pose_api.detect_pose(image, *obj_ptr, points);
     
     if (points.empty()) return image; // 姿态估计失败
 
@@ -1095,15 +1140,16 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
     bool gravity_jump_detected = false;
     std::string jump_info = "";
     
+    float trunk_distance = 0.0f, head_distance = 0.0f;
     if (has_last_gravity) {
         // 检查躯干重心跳变
         if (std::isfinite(trunk_gravity.x) && std::isfinite(trunk_gravity.y) && 
             std::isfinite(last_trunk_gravity.x) && std::isfinite(last_trunk_gravity.y)) {
-            float trunk_distance = std::sqrt(
+            trunk_distance = std::sqrt(
                 std::pow(trunk_gravity.x - last_trunk_gravity.x, 2) + 
                 std::pow(trunk_gravity.y - last_trunk_gravity.y, 2)
             );
-            if (trunk_distance > gravity_jump_threshold) {
+            if (trunk_distance > adaptive_threshold) {
                 gravity_jump_detected = true;
                 jump_info += "trunk jump: " + std::to_string(trunk_distance) + "px ";
             }
@@ -1112,45 +1158,106 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
         // 检查头部重心跳变
         if (std::isfinite(head_gravity.x) && std::isfinite(head_gravity.y) && 
             std::isfinite(last_head_gravity.x) && std::isfinite(last_head_gravity.y)) {
-            float head_distance = std::sqrt(
+            head_distance = std::sqrt(
                 std::pow(head_gravity.x - last_head_gravity.x, 2) + 
                 std::pow(head_gravity.y - last_head_gravity.y, 2)
             );
-            if (head_distance > gravity_jump_threshold) {
+            if (head_distance > adaptive_threshold) {
                 gravity_jump_detected = true;
                 jump_info += "head jump: " + std::to_string(head_distance) + "px ";
             }
         }
+        
+        // 自适应阈值调整逻辑
+        if (gravity_jump_detected) {
+            jump_frame_count++;
+            stable_frame_count = 0;
+            
+            // 如果连续跳变，降低阈值以提高敏感度
+            if (jump_frame_count >= jump_threshold_frames) {
+                adaptive_threshold = std::max(min_threshold, adaptive_threshold * 0.9f);
+                std::cout << "连续跳变检测到，降低阈值到: " << adaptive_threshold << std::endl;
+            }
+        } else {
+            stable_frame_count++;
+            jump_frame_count = 0;
+            
+            // 如果连续稳定，提高阈值以减少误检
+            if (stable_frame_count >= stable_threshold_frames) {
+                adaptive_threshold = std::min(max_threshold, adaptive_threshold * 1.1f);
+                std::cout << "连续稳定，提高阈值到: " << adaptive_threshold << std::endl;
+            }
+        }
     }
     
-    // 重心跳变处理：保存当前结果，但标记是否使用上一帧结果
+    // 重心跳变处理：简化逻辑，obj跳变根据重心跳变更新
     static cv::Point2f last_valid_trunk_gravity(0, 0), last_valid_head_gravity(0, 0);
     static std::vector<keypoint> last_valid_points;
     static Object last_valid_obj;
     static bool has_last_valid_results = false;
     static bool use_previous_frame = false;
+    static int consecutive_jump_count = 0; // 连续跳变计数
+    static const int max_consecutive_jumps = 1; // 最大连续跳变次数
     
-    // 总是保存当前有效结果（如果有效的话）
-    if (trunk_valid && valid_head >= 2) {
-        last_valid_points = points;
-        last_valid_obj = obj;
-        last_valid_trunk_gravity = trunk_gravity;
-        last_valid_head_gravity = head_gravity;
-        has_last_valid_results = true;
+    // 检测到跳变时的处理（平滑过渡版本）
+    if (gravity_jump_detected) {
+        consecutive_jump_count++;
+        std::cout << "*** 重心跳变检测到！帧号: " << frame_count << " - " << jump_info << "***" << std::endl;
+        std::cout << "连续跳变次数: " << consecutive_jump_count << "/" << max_consecutive_jumps << std::endl;
+        std::cout << "当前自适应阈值: " << adaptive_threshold << std::endl;
+        
+        // 如果连续跳变次数过多，重置计数并接受当前结果
+        if (consecutive_jump_count >= max_consecutive_jumps) {
+            std::cout << "连续跳变次数过多，接受当前结果" << std::endl;
+            consecutive_jump_count = 0;
+            use_previous_frame = false;
+        } else if (has_last_valid_results) {
+            // 使用上一帧结果
+            std::cout << "使用上一帧的关键点、object和重心" << std::endl;
+            
+            // 记录纠正前的坐标
+            cv::Point2f original_trunk = trunk_gravity;
+            cv::Point2f original_head = head_gravity;
+            
+            points = last_valid_points;
+            // obj跳变根据重心跳变更新
+            obj_ptr = &last_valid_obj;
+            
+            // 跳变纠正：直接使用上一帧的重心，不管当前是否有效
+            trunk_gravity = last_valid_trunk_gravity;
+            head_gravity = last_valid_head_gravity;
+            std::cout << "纠正躯干重心: (" << original_trunk.x << ", " << original_trunk.y << ") -> (" << trunk_gravity.x << ", " << trunk_gravity.y << ")" << std::endl;
+            std::cout << "纠正头部重心: (" << original_head.x << ", " << original_head.y << ") -> (" << head_gravity.x << ", " << head_gravity.y << ")" << std::endl;
+            use_previous_frame = true;
+        } else {
+            std::cout << "*** 重心跳变检测到但无上一帧有效结果！帧号: " << frame_count << " - " << jump_info << "***" << std::endl;
+            use_previous_frame = false;
+        }
+    } else {
+        // 没有检测到跳变，重置连续跳变计数
+        consecutive_jump_count = 0;
+        use_previous_frame = false;
     }
     
-    // 如果检测到跳变且有上一帧结果，则使用上一帧结果
-    if (gravity_jump_detected && has_last_valid_results) {
-        std::cout << "*** 重心跳变检测到！帧号: " << frame_count << " - " << jump_info << "***" << std::endl;
-        std::cout << "使用上一帧的关键点、object和重心" << std::endl;
-        
-        // 使用上一帧的结果
-        points = last_valid_points;
-        trunk_gravity = last_valid_trunk_gravity;
-        head_gravity = last_valid_head_gravity;
-        use_previous_frame = true;
-    } else {
-        use_previous_frame = false;
+    // 保存当前有效结果（在跳变处理后）
+    if (trunk_valid || valid_head >= 2) {
+        // 保存当前帧的原始结果，用于下一帧的跳变检测
+        last_valid_points = points;
+        last_valid_obj = *obj_ptr;
+        if (trunk_valid) {
+            last_valid_trunk_gravity = trunk_gravity;
+        }
+        if (valid_head >= 2) {
+            last_valid_head_gravity = head_gravity;
+        }
+        has_last_valid_results = true;
+        std::cout << "保存有效结果 - 躯干有效: " << trunk_valid << " 头部有效: " << (valid_head >= 2) << std::endl;
+        if (trunk_valid) {
+            std::cout << "  躯干: (" << trunk_gravity.x << ", " << trunk_gravity.y << ")" << std::endl;
+        }
+        if (valid_head >= 2) {
+            std::cout << "  头部: (" << head_gravity.x << ", " << head_gravity.y << ")" << std::endl;
+        }
     }
 
     // 5. 可视化（骨架、关键点、角度等）
@@ -1165,8 +1272,26 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
         {255, 0, 0}, {255, 0, 0}, {255, 0, 0}, {0, 0, 255}, {0, 0, 255}, {0, 0, 255}
     };
     // 画检测框
-    const Object& display_obj = use_previous_frame ? last_valid_obj : obj;
+    const Object& display_obj = use_previous_frame ? last_valid_obj : *obj_ptr;
     cv::rectangle(image, display_obj.rect, cv::Scalar(0,255,0), 2);
+    
+    // 在检测框上添加"BEST OBJ"标签
+    std::string best_obj_text = "BEST OBJ";
+    int baseLine = 0;
+    cv::Size label_size = cv::getTextSize(best_obj_text, cv::FONT_HERSHEY_SIMPLEX, 0.8, 2, &baseLine);
+    
+    int x = display_obj.rect.x;
+    int y = display_obj.rect.y - label_size.height - baseLine;
+    if (y < 0)
+        y = 0;
+    if (x + label_size.width > image.cols)
+        x = image.cols - label_size.width;
+    
+    // 绘制标签背景
+    cv::rectangle(image, cv::Rect(cv::Point(x, y), cv::Size(label_size.width, label_size.height + baseLine)), cv::Scalar(0,255,0), -1);
+    
+    // 绘制标签文字
+    cv::putText(image, best_obj_text, cv::Point(x, y + label_size.height), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0,0,0), 2);
     // 画骨架线
     for (int j = 0; j < num_joints; j++) {
         int idx1 = skele_index[j][0];
@@ -1285,6 +1410,44 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
         } else {
             cv::putText(image, "Using Current Frame Results", cv::Point(50, 300), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,255,0), 2);
         }
+    }
+    
+    // 显示距离信息
+    if (has_last_gravity) {
+        std::string trunk_dist_text = "Trunk Distance: " + std::to_string(trunk_distance) + "px";
+        std::string head_dist_text = "Head Distance: " + std::to_string(head_distance) + "px";
+        cv::putText(image, trunk_dist_text, cv::Point(50, 350), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,255,255), 2);
+        cv::putText(image, head_dist_text, cv::Point(50, 380), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255,0,255), 2);
+        
+        // 显示阈值信息
+        std::string threshold_text = "Adaptive Threshold: " + std::to_string(adaptive_threshold) + "px";
+        cv::putText(image, threshold_text, cv::Point(50, 410), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(128,128,128), 2);
+        
+        // 显示纠正状态
+        std::string correction_status = use_previous_frame ? "CORRECTED" : "NOT CORRECTED";
+        cv::Scalar correction_color = use_previous_frame ? cv::Scalar(0,255,0) : cv::Scalar(0,0,255);
+        cv::putText(image, correction_status, cv::Point(50, 440), cv::FONT_HERSHEY_SIMPLEX, 0.8, correction_color, 2);
+        
+        // 显示纠正详情
+        if (use_previous_frame) {
+            std::string correction_detail = "Using Previous Frame";
+            cv::putText(image, correction_detail, cv::Point(50, 470), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,255,0), 2);
+            
+            // 显示纠正的跳变距离
+            std::string jump_corrected_text = "Jump Corrected: T=" + std::to_string(int(trunk_distance)) + " H=" + std::to_string(int(head_distance));
+            cv::putText(image, jump_corrected_text, cv::Point(50, 560), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,255,0), 2);
+        }
+        
+        // 显示有效状态
+        std::string valid_status = "Trunk: " + std::string(trunk_valid ? "OK" : "INVALID") + " Head: " + std::string((valid_head >= 2) ? "OK" : "INVALID");
+        cv::putText(image, valid_status, cv::Point(50, 500), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(255,255,0), 2);
+        
+        // 显示连续跳变信息
+        std::string jump_count_text = "Consecutive Jumps: " + std::to_string(consecutive_jump_count) + "/" + std::to_string(max_consecutive_jumps);
+        cv::Scalar jump_count_color = (consecutive_jump_count >= max_consecutive_jumps) ? cv::Scalar(0,255,0) : cv::Scalar(255,255,0);
+        cv::putText(image, jump_count_text, cv::Point(50, 530), cv::FONT_HERSHEY_SIMPLEX, 0.6, jump_count_color, 2);
+        
+
     }
     
     // 保存当前重心用于下次检测
@@ -1470,7 +1633,7 @@ int main(int argc, char **argv)
                 cv::Mat result = main_target_demo_with_fixed_point(pose_api, frame, 0.35f, 0.35f, fixedPointX, fixedPointY);
                 writer.write(result);
                 cv::imshow("result", result);
-                if (cv::waitKey(0) == 27) break; // 按ESC退出
+                if (cv::waitKey(2) == 27) break; // 按ESC退出
             }
             cap.release();
             writer.release();
