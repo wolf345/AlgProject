@@ -29,7 +29,7 @@ int PoseDetectAPI::detect(const cv::Mat& bgr, std::vector<Object>& objects, floa
     det.detect(bgr, objects, det_thresh);
     int64 end = cv::getTickCount();
     double det_time = (end - start) * 1000.0 / cv::getTickFrequency();
-    std::cout << "检测 objects 个数: " << objects.size() << std::endl;
+    //std::cout << "检测 objects 个数: " << objects.size() << std::endl;
     std::cout << "检测耗时: " << det_time << " ms" << std::endl;
     return 0;
 }

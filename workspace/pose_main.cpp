@@ -216,7 +216,7 @@ int image_demo(PoseDetectAPI &pose_api, const char *imagepath)
             }
         }
         // 角度有效性判断
-        bool trunk_valid = (valid_trunk >= 2);
+        bool trunk_valid = (valid_trunk >= 2 && sum_score > 0 && std::isfinite(head_gravity.x));
         bool ankle_valid = (all_points[i].size() > 16 && all_points[i][15].score > 0.35 && all_points[i][16].score > 0.35);
 
         if (!trunk_valid) {
@@ -389,7 +389,7 @@ cv::Mat image_demo_mat(PoseDetectAPI &pose_api, const cv::Mat &input_image)
             }
         }
         // 角度有效性判断
-        bool trunk_valid = (valid_trunk >= 2);
+        bool trunk_valid = (valid_trunk >= 2 && sum_score > 0 && std::isfinite(head_gravity.x));
         bool ankle_valid = (all_points[i].size() > 16 && all_points[i][15].score > 0.35 && all_points[i][16].score > 0.35);
 
         if (!trunk_valid) {
@@ -605,7 +605,7 @@ cv::Mat main_target_demo_all(PoseDetectAPI &pose_api, const cv::Mat &input_image
             valid_trunk++;
         }
     }
-    bool trunk_valid = (valid_trunk >= 2);
+    bool trunk_valid = (valid_trunk >= 2 && sum_score > 0 && std::isfinite(head_gravity.x));
     bool ankle_valid = (points.size() > 16 && points[15].score > 0.35 && points[16].score > 0.35);
     if (!trunk_valid) {
         cv::putText(image, "Trunk keypoint low conf, angle invalid", cv::Point(30, 130), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,0,255), 2);
@@ -807,7 +807,7 @@ cv::Mat main_target_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, fl
             valid_trunk++;
         }
     }
-    bool trunk_valid = (valid_trunk >= 2);
+    bool trunk_valid = (valid_trunk >= 2 && sum_score > 0 && std::isfinite(head_gravity.x));
     bool ankle_valid = (points.size() > 16 && points[15].score > 0.35 && points[16].score > 0.35);
     if (!trunk_valid) {
         cv::putText(image, "Trunk keypoint low conf, angle invalid", cv::Point(30, 130), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,0,255), 2);
@@ -949,7 +949,7 @@ cv::Mat all_targets_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, fl
                 valid_trunk++;
             }
         }
-        bool trunk_valid = (valid_trunk >= 2);
+        bool trunk_valid = (valid_trunk >= 2 && sum_score > 0 && std::isfinite(head_gravity.x));
         bool ankle_valid = (points.size() > 16 && points[15].score > keypointScoreThresh && points[16].score > keypointScoreThresh);
         if (!trunk_valid) {
             cv::putText(image, "Trunk keypoint low conf, angle invalid", cv::Point(30, 130 + 80*i), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,0,255), 2);
@@ -1054,7 +1054,7 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
     float cx = width / 2.0f, cy = height / 2.0f;
     int best_idx = -1;
     float best_score = 1e9, best_area = 0;
-    std::cout << "objects.size(): " << objects.size() << std::endl;
+    //std::cout << "objects.size(): " << objects.size() << std::endl;
     for (size_t i = 0; i < objects.size(); ++i) {
         float image_area = width * height;
         float object_area = objects[i].rect.width * objects[i].rect.height;
@@ -1115,7 +1115,7 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
             valid_trunk++;
         }
     }
-    bool trunk_valid = (valid_trunk >= 2);
+    bool trunk_valid = (valid_trunk >= 2 && sum_score > 0 && std::isfinite(head_gravity.x));
     if (!trunk_valid) {
         cv::putText(image, "Trunk keypoint low conf, angle invalid", cv::Point(30, 130), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0,0,255), 2);
     }
@@ -1167,7 +1167,7 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
     static bool has_last_valid_results = false;
     static bool use_previous_frame = false;
     static int consecutive_jump_count = 0; // 连续跳变计数
-    static const int max_consecutive_jumps = 8; // 最大连续跳变次数
+    static const int max_consecutive_jumps = 10; // 最大连续跳变次数
     
     // 检测到跳变时的处理
     if (gravity_jump_detected) {
@@ -1595,14 +1595,26 @@ int main(int argc, char **argv)
                 break;
             }
             cv::Mat frame;
+            int count = 0;
             while (cap.read(frame)) {
+                count++;
                 // 假设 main_target_demo 支持 cv::Mat 输入输出
                 float fixedPointX = int(width/2);
                 float fixedPointY = int(height);
                 cv::Mat result = main_target_demo_with_fixed_point(pose_api, frame, 0.35f, 0.35f, fixedPointX, fixedPointY);
                 writer.write(result);
+                
+                
                 cv::imshow("result", result);
-                if (cv::waitKey(2) == 27) break; // 按ESC退出
+                if(count < 900)
+                {
+                    if (cv::waitKey(2) == 27) break; // 按ESC退出
+                }
+                else
+                {
+                    if (cv::waitKey(0) == 27) break; // 按ESC退出
+                }
+                
             }
             cap.release();
             writer.release();

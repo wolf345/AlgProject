@@ -96,17 +96,21 @@ Java_com_example_handdetect_HandDetectorAPI_nativeDetectNV12(JNIEnv* env, jobjec
 
     __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] ptr=%p, width=%d, height=%d, thresh=%f", detector, width, height, thresh);
 
-    // 1. 获取 NV12 数据指针
+    // 1. 获取 NV21  数据指针
     jbyte* nv12_ptr = env->GetByteArrayElements(nv12, nullptr);
     __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] nv12_ptr=%p, nv12 length=%d", nv12_ptr, env->GetArrayLength(nv12));
 
-    // 2. 构造 NV12 Mat
-    cv::Mat nv12_mat(height + height / 2, width, CV_8UC1, (unsigned char*)nv12_ptr);
+    // 2. 构造 NV21 Mat
+    cv::Mat nv21_mat(height + height / 2, width, CV_8UC1, (unsigned char*)nv12_ptr);
     __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] nv12_mat size: %d x %d", nv12_mat.cols, nv12_mat.rows);
 
     // 3. 转为 BGR
     cv::Mat bgr;
-    cv::cvtColor(nv12_mat, bgr, cv::COLOR_YUV2BGR_NV12);
+    cv::cvtColor(nv21_mat, bgr, cv::COLOR_YUV2BGR_NV21);
+
+    // 顺时针旋转90°
+    cv::Mat bgr_rotated;
+    cv::rotate(bgr, bgr_rotated, cv::ROTATE_90_CLOCKWISE);
     int count = 0;
     if(count < 1)
     {
@@ -117,7 +121,7 @@ Java_com_example_handdetect_HandDetectorAPI_nativeDetectNV12(JNIEnv* env, jobjec
     // 4. 推理
     std::vector<TargetBox> results;
     auto time_start = std::chrono::steady_clock::now();
-    detector->Detect(bgr, results, thresh);
+    detector->Detect(bgr_rotated, results, thresh);
     auto time_end = std::chrono::steady_clock::now();
     double infer_ms = std::chrono::duration<double, std::milli>(time_end - time_start).count();
     __android_log_print(ANDROID_LOG_INFO, "HandDetectJNI", "[nativeDetectNV12] infer time: %.2f ms", infer_ms);
