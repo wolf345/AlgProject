@@ -1027,16 +1027,7 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
     static cv::Point2f last_head_gravity(0, 0);
     static bool has_last_gravity = false;
     static int frame_count = 0;
-    
-    // 自适应跳跃阈值系统
-    static float gravity_jump_threshold = 50.0f; // 初始阈值
-    static float adaptive_threshold = 50.0f;     // 自适应阈值
-    static int stable_frame_count = 0;           // 稳定帧计数
-    static int jump_frame_count = 0;             // 跳变帧计数
-    static const int min_threshold = 30.0f;      // 最小阈值
-    static const int max_threshold = 100.0f;     // 最大阈值
-    static const int stable_threshold_frames = 10; // 稳定帧数阈值
-    static const int jump_threshold_frames = 3;   // 跳变帧数阈值
+    const float gravity_jump_threshold = 50.0f; // 重心跳跃阈值（像素）
 
     std::vector<Object> objects;
     cv::Mat image = input_image.clone();
@@ -1149,7 +1140,7 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
                 std::pow(trunk_gravity.x - last_trunk_gravity.x, 2) + 
                 std::pow(trunk_gravity.y - last_trunk_gravity.y, 2)
             );
-            if (trunk_distance > adaptive_threshold) {
+            if (trunk_distance > gravity_jump_threshold) {
                 gravity_jump_detected = true;
                 jump_info += "trunk jump: " + std::to_string(trunk_distance) + "px ";
             }
@@ -1162,30 +1153,9 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
                 std::pow(head_gravity.x - last_head_gravity.x, 2) + 
                 std::pow(head_gravity.y - last_head_gravity.y, 2)
             );
-            if (head_distance > adaptive_threshold) {
+            if (head_distance > gravity_jump_threshold) {
                 gravity_jump_detected = true;
                 jump_info += "head jump: " + std::to_string(head_distance) + "px ";
-            }
-        }
-        
-        // 自适应阈值调整逻辑
-        if (gravity_jump_detected) {
-            jump_frame_count++;
-            stable_frame_count = 0;
-            
-            // 如果连续跳变，降低阈值以提高敏感度
-            if (jump_frame_count >= jump_threshold_frames) {
-                adaptive_threshold = std::max(min_threshold, adaptive_threshold * 0.9f);
-                std::cout << "连续跳变检测到，降低阈值到: " << adaptive_threshold << std::endl;
-            }
-        } else {
-            stable_frame_count++;
-            jump_frame_count = 0;
-            
-            // 如果连续稳定，提高阈值以减少误检
-            if (stable_frame_count >= stable_threshold_frames) {
-                adaptive_threshold = std::min(max_threshold, adaptive_threshold * 1.1f);
-                std::cout << "连续稳定，提高阈值到: " << adaptive_threshold << std::endl;
             }
         }
     }
@@ -1197,14 +1167,13 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
     static bool has_last_valid_results = false;
     static bool use_previous_frame = false;
     static int consecutive_jump_count = 0; // 连续跳变计数
-    static const int max_consecutive_jumps = 1; // 最大连续跳变次数
+    static const int max_consecutive_jumps = 8; // 最大连续跳变次数
     
-    // 检测到跳变时的处理（平滑过渡版本）
+    // 检测到跳变时的处理
     if (gravity_jump_detected) {
         consecutive_jump_count++;
         std::cout << "*** 重心跳变检测到！帧号: " << frame_count << " - " << jump_info << "***" << std::endl;
         std::cout << "连续跳变次数: " << consecutive_jump_count << "/" << max_consecutive_jumps << std::endl;
-        std::cout << "当前自适应阈值: " << adaptive_threshold << std::endl;
         
         // 如果连续跳变次数过多，重置计数并接受当前结果
         if (consecutive_jump_count >= max_consecutive_jumps) {
@@ -1420,7 +1389,7 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
         cv::putText(image, head_dist_text, cv::Point(50, 380), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255,0,255), 2);
         
         // 显示阈值信息
-        std::string threshold_text = "Adaptive Threshold: " + std::to_string(adaptive_threshold) + "px";
+        std::string threshold_text = "Threshold: " + std::to_string(gravity_jump_threshold) + "px";
         cv::putText(image, threshold_text, cv::Point(50, 410), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(128,128,128), 2);
         
         // 显示纠正状态
