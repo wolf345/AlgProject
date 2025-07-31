@@ -144,6 +144,7 @@ static void generate_proposals(const ncnn::Mat &feat_blob, int stride, float pro
 
 PersonDetectRtm::PersonDetectRtm()
 {
+    num_threads = 3;
     blob_pool_allocator.set_size_compare_ratio(0.f);
     workspace_pool_allocator.set_size_compare_ratio(0.f);
 #ifdef ANDROID_PLATFORM
@@ -160,12 +161,12 @@ PersonDetectRtm::~PersonDetectRtm()
 
 int PersonDetectRtm::load(const char *parampath, const char *modelpath, const int *target_size, const float *_mean_vals, const float *_norm_vals, bool use_gpu)
 {
-    num_threads = 4;
+    
     personDetectRtmNet.clear();
     // blob_pool_allocator.clear();
     // workspace_pool_allocator.clear();
 
-    ncnn::set_cpu_powersave(2);
+    ncnn::set_cpu_powersave(1);
     ncnn::set_omp_num_threads(num_threads);
 
     personDetectRtmNet.opt = ncnn::Option();

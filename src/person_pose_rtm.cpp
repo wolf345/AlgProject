@@ -64,23 +64,23 @@ static cv::Mat GetAffineTransform(float center_x, float center_y, float scale_wi
 
 PersonPoseRtm::PersonPoseRtm()
 {
-	num_threads = 4;
+	num_threads = 1;
     blob_pool_allocator.set_size_compare_ratio(0.f);
     workspace_pool_allocator.set_size_compare_ratio(0.f);
-#ifdef ANDROID_PLATFORM
-    ncnn::create_gpu_instance();
-    __android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "GPU设备数量: %d", ncnn::get_gpu_count());
-    for (int i = 0; i < ncnn::get_gpu_count(); i++) {
-        __android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "GPU设备 %d: %s", i, ncnn::get_gpu_info(i).device_name());
-    }
-#endif
+// #ifdef ANDROID_PLATFORM
+//     ncnn::create_gpu_instance();
+//     __android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "GPU设备数量: %d", ncnn::get_gpu_count());
+//     for (int i = 0; i < ncnn::get_gpu_count(); i++) {
+//         __android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "GPU设备 %d: %s", i, ncnn::get_gpu_info(i).device_name());
+//     }
+// #endif
 }
 
 PersonPoseRtm::~PersonPoseRtm()
 {
-#ifdef ANDROID_PLATFORM
-    ncnn::destroy_gpu_instance();
-#endif
+// #ifdef ANDROID_PLATFORM
+//     ncnn::destroy_gpu_instance();
+// #endif
 }
 
 int PersonPoseRtm::load(const char *parampath, const char *modelpath, const int *target_size, const float *_mean_vals, const float *_norm_vals, bool use_gpu)
@@ -94,12 +94,16 @@ int PersonPoseRtm::load(const char *parampath, const char *modelpath, const int 
 
     personPoseRtmNet.opt = ncnn::Option();
 
-#if NCNN_VULKAN
-    personPoseRtmNet.opt.use_vulkan_compute = use_gpu;
-    __android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "GPU设置: use_gpu=%d, use_vulkan_compute=%d", use_gpu, personPoseRtmNet.opt.use_vulkan_compute);
-#else
-    __android_log_print(ANDROID_LOG_WARN, "PersonPoseRtm", "NCNN_VULKAN未启用，无法使用GPU");
-#endif
+// #if NCNN_VULKAN
+//     personPoseRtmNet.opt.use_vulkan_compute = use_gpu;
+// #ifdef ANDROID_PLATFORM
+//     __android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "GPU设置: use_gpu=%d, use_vulkan_compute=%d", use_gpu, personPoseRtmNet.opt.use_vulkan_compute);
+// #endif
+// #else
+// #ifdef ANDROID_PLATFORM
+//     __android_log_print(ANDROID_LOG_WARN, "PersonPoseRtm", "NCNN_VULKAN未启用，无法使用GPU");
+// #endif
+// #endif
 
     personPoseRtmNet.opt.num_threads = num_threads;//ncnn::get_big_cpu_count();
 
@@ -214,22 +218,38 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
 	//cv::imwrite("result_person.jpg", bgr);
     int w = bgr.cols;
     int h = bgr.rows;
-	std::cout << "input image width: " << w << ", input image height: " << h << std::endl;
+// #ifdef ANDROID_PLATFORM
+// 	std::cout << "input image width: " << w << ", input image height: " << h << std::endl;
 	
-	// 检测GPU使用状态
-	__android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "推理时GPU状态: use_vulkan_compute=%d", personPoseRtmNet.opt.use_vulkan_compute);
+// 	// 检测GPU使用状态
+// 	__android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "推理时GPU状态: use_vulkan_compute=%d", personPoseRtmNet.opt.use_vulkan_compute);
+// #endif
 	
+	// 总耗时开始
+	int64 total_start = cv::getTickCount();
+	
+	// 预处理耗时
+	int64 preprocess_start = cv::getTickCount();
     std::pair<cv::Mat, cv::Mat> crop_result_pair = preprocess(bgr, bbox); // crop_mat and affine_transform_reverse
+    int64 preprocess_end = cv::getTickCount();
+    double preprocess_time = (preprocess_end - preprocess_start) * 1000.0 / cv::getTickFrequency();
+#ifdef ANDROID_PLATFORM
+    __android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "预处理耗时: %.2f ms", preprocess_time);
+#endif
 
     cv::Mat crop_mat = crop_result_pair.first;
 	cv::Mat affine_transform_reverse = crop_result_pair.second;
     // std::cout << crop_mat.size << std::endl;
 
+#ifdef ANDROID_PLATFORM
     std::cout << "net_w: " << net_w << ", net_h: " << net_h << std::endl;
+#endif
     ncnn::Mat in = ncnn::Mat::from_pixels(crop_mat.data, ncnn::Mat::PIXEL_BGR, net_w, net_h);
 
     in.substract_mean_normalize(mean_vals, norm_vals);
 
+    // 推理耗时开始
+    int64 inference_start = cv::getTickCount();
     ncnn::Extractor ex = personPoseRtmNet.create_extractor();
     // std::cout << in.c << " " << in.h << " " << in.w << std::endl;
     ex.input("in0", in);
@@ -237,6 +257,11 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
     ncnn::Mat simcc_x, simcc_y;
     ex.extract("out0", simcc_x);
     ex.extract("out1", simcc_y);
+    int64 inference_end = cv::getTickCount();
+    double inference_time = (inference_end - inference_start) * 1000.0 / cv::getTickFrequency();
+#ifdef ANDROID_PLATFORM
+    __android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "推理耗时: %.2f ms", inference_time);
+#endif
 
 	int simcc_x_width = simcc_x.w;
 	int simcc_y_height = simcc_y.w;
@@ -244,7 +269,8 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
 	float* simcc_x_result = (float*) simcc_x.data;
 	float* simcc_y_result = (float*) simcc_y.data;
 	
-
+	// 后处理耗时开始
+	int64 postprocess_start = cv::getTickCount();
 
 	for (int i = 0; i < num_joints; ++i)
 	{
@@ -312,6 +338,11 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
         //std::cout << "[反变换后] point[" << i << "]: x=" << points[i].x << ", y=" << points[i].y << std::endl;
 	}
 
+	int64 postprocess_end = cv::getTickCount();
+	double postprocess_time = (postprocess_end - postprocess_start) * 1000.0 / cv::getTickFrequency();
+#ifdef ANDROID_PLATFORM
+	__android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "后处理耗时: %.2f ms", postprocess_time);
+#endif
   
     // //滤波函数，平滑跳动
 	// for (int i = 0; i < num_joints; ++i)
@@ -328,6 +359,13 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
 	// 	std::cout << "point " << i << " score: " << points[i].score << std::endl;
 	// }
   
+	// 总耗时结束
+	int64 total_end = cv::getTickCount();
+	double total_time = (total_end - total_start) * 1000.0 / cv::getTickFrequency();
+#ifdef ANDROID_PLATFORM
+	__android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "姿态估计总耗时: %.2f ms (预处理:%.2f + 推理:%.2f + 后处理:%.2f)", 
+		total_time, preprocess_time, inference_time, postprocess_time);
+#endif
 
 	// cv::circle(orig_with_kps, cv::Point(orig_with_kps.cols/2, orig_with_kps.rows/2), 10, cv::Scalar(0,255,0), -1);
   	// cv::imwrite("test_center.jpg", orig_with_kps);
