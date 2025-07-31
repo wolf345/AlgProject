@@ -2,7 +2,7 @@ package com.example.posedetect;
 
 public class PoseDetectAPI {
     static {
-        System.loadLibrary("pose_detect_jni");
+        System.loadLibrary("pose_detector_api");
     }
     private long nativePtr;
 

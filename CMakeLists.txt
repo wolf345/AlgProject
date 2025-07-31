@@ -82,13 +82,15 @@ include_directories(
 if(BUILD_FOR_ANDROID)
     find_library(log-lib log)
     find_library(android-lib android)
-    set(EXTRA_LIBS glslang ncnn ${android-lib} ${log-lib})
+    find_library(jnigraphics-lib jnigraphics)
+    set(EXTRA_LIBS glslang ncnn ${android-lib} ${log-lib} ${jnigraphics-lib})
 else()
     set(EXTRA_LIBS ncnn)  # x86 下如果有 glslang 也可以加上
 endif()
 
 if(BUILD_FOR_ANDROID)
     add_definitions(-DANDROID_PLATFORM)
+    add_definitions(-DNCNN_VULKAN)
 endif()
 
 link_directories(${NCNN_LIB_DIR})
@@ -104,11 +106,7 @@ if(NOT BUILD_FOR_ANDROID)
 endif()
 
 if(BUILD_FOR_ANDROID)
-    add_library(hand_detector_api SHARED
-        #hand
-        src/hand_detect.cpp
-        src/hand_detector_api.cpp
-        src/hand_detector_jni.cpp
+    add_library(pose_detector_api SHARED
         #pose
         src/jitterfilter.cpp
         src/person_detetct_rtm.cpp
@@ -117,11 +115,7 @@ if(BUILD_FOR_ANDROID)
         src/pose_detect_jni.cpp
     )
 else()
-    add_library(hand_detector_api SHARED
-        #hand
-        src/hand_detect.cpp
-        src/hand_detector_api.cpp
-        # 不包含 hand_detector_jni.cpp
+    add_library(pose_detector_api SHARED
         #pose
         src/jitterfilter.cpp
         src/person_detetct_rtm.cpp
@@ -131,20 +125,20 @@ else()
     )
 endif()
 
-# target_link_libraries(hand_detector_api
+# target_link_libraries(pose_detector_api
 #     PRIVATE
 #     ${OpenCV_LIBRARIES}
 #     ${EXTRA_LIBS}
 # )
 if(NOT BUILD_FOR_ANDROID)
-    target_link_libraries(hand_detector_api
+    target_link_libraries(pose_detector_api
         PRIVATE
         ${OpenCV_LIBRARIES}
         ${EXTRA_LIBS}
         OpenMP::OpenMP_CXX
     )
 else()
-    target_link_libraries(hand_detector_api
+    target_link_libraries(pose_detector_api
         PRIVATE
         ${OpenCV_LIBRARIES}
         ${EXTRA_LIBS}
@@ -164,41 +158,13 @@ if(BUILD_FOR_ANDROID)
     #     ${EXTRA_LIBS}
     # )
 else()
-    # 只编译 demo 和 demo_api
-    add_executable(hand_demo
-        workspace/hand_demo.cpp
-        # src/hand_detect.cpp
-        # src/hand_detector_api.cpp
-    )
-    target_link_libraries(hand_demo
-        PRIVATE
-        hand_detector_api
-        ${OpenCV_LIBRARIES}
-        ncnn
-        # 其他PC需要的库
-    )
-
-    add_executable(hand_demo_api
-        workspace/hand_demo_api.cpp
-        # src/hand_detect.cpp
-        # src/hand_detector_api.cpp
-    )
-    target_link_libraries(hand_demo_api
-        PRIVATE
-        hand_detector_api
-        ${OpenCV_LIBRARIES}
-        ncnn
-        # 其他PC需要的库
-    )
-
+    # 只编译姿态检测相关demo
     add_executable(pose_main
         workspace/pose_main.cpp
-        # src/hand_detect.cpp
-        # src/hand_detector_api.cpp
     )
     target_link_libraries(pose_main
         PRIVATE
-        hand_detector_api
+        pose_detector_api
         ${OpenCV_LIBRARIES}
         ncnn
         # 其他PC需要的库
@@ -212,36 +178,36 @@ set(OUTPUT_DIR ${CMAKE_BINARY_DIR}/output)
 file(MAKE_DIRECTORY ${OUTPUT_DIR})
 
 if(BUILD_FOR_ANDROID)
-    # 拷贝 hand_detector_api.so
-    add_custom_command(TARGET hand_detector_api POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:hand_detector_api> ${OUTPUT_DIR}
+    # 拷贝 pose_detector_api.so
+    add_custom_command(TARGET pose_detector_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:pose_detector_api> ${OUTPUT_DIR}
     )
     # 拷贝 ncnn 静态库
-    add_custom_command(TARGET hand_detector_api POST_BUILD
+    add_custom_command(TARGET pose_detector_api POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib/*.a
         ${OUTPUT_DIR}
     )
     # 拷贝 OpenCV 静态库
-    add_custom_command(TARGET hand_detector_api POST_BUILD
+    add_custom_command(TARGET pose_detector_api POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencv-mobile-4.11.0-android/sdk/native/staticlibs/armeabi-v7a/*.a
         ${OUTPUT_DIR}
     )
 else()
-    # 拷贝 hand_detector_api.so
-    add_custom_command(TARGET hand_detector_api POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:hand_detector_api> ${OUTPUT_DIR}
+    # 拷贝 pose_detector_api.so
+    add_custom_command(TARGET pose_detector_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:pose_detector_api> ${OUTPUT_DIR}
     )
     # 拷贝 ncnn x86 库（假设为 .so 或 .a，按实际情况修改）
-    add_custom_command(TARGET hand_detector_api POST_BUILD
+    add_custom_command(TARGET pose_detector_api POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
         ${OUTPUT_DIR}
     )
     file(GLOB OPENCV_SO_FILES "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencvx86/lib/*.so*")
     if(OPENCV_SO_FILES)
-        add_custom_command(TARGET hand_detector_api POST_BUILD
+        add_custom_command(TARGET pose_detector_api POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
             ${OPENCV_SO_FILES}
             ${OUTPUT_DIR}

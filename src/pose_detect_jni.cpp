@@ -4,6 +4,7 @@
 #include <opencv2/imgproc.hpp>
 #include "pose_detect_api.h"
 #include <android/log.h>
+#include <android/bitmap.h>
 
 // 全局变量
 static int max_lost_frames = 10; // 默认最大丢失帧数
@@ -106,41 +107,49 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
                                                                       jbyteArray nv21, jint width, jint height, jfloat detThresh, jfloat keypointScoreThresh,
                                                                       jfloat fixedPointX, jfloat fixedPointY) {
     auto* api = reinterpret_cast<PoseDetectAPI*>(ptr);
-
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint");
     /*
         1. 检测目标 → 2. 选择主目标 → 3. 姿态估计 → 4. 重心计算 → 
         5. 跳变检测 → 6. 数据替换(如需要) → 7. 角度计算 → 8. 角度补偿 → 
         9. 构造JNI对象 → 10. 返回结果
     */
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 1111");
     // 参数有效性检查
     if (!api || !nv21 || width <= 0 || height <= 0 || detThresh < 0 || keypointScoreThresh < 0) {
         __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "参数无效: api=%p, nv21=%p, width=%d, height=%d, detThresh=%f, keypointScoreThresh=%f", 
                            api, nv21, width, height, detThresh, keypointScoreThresh);
         return nullptr;
     }
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 2222");
+
     // 1. 获取像素数据
+    // 转换为nv21格式
     jbyte* nv21_ptr = env->GetByteArrayElements(nv21, 0);
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 222200");
     cv::Mat nv21_mat(height + height / 2, width, CV_8UC1, (unsigned char*)nv21_ptr);
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 222211");
+    //cv::imwrite("/data/data/com.lp.smsrecord/nv21_mat.jpg", nv21_mat);
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 222222");
     cv::Mat img3;
     cv::cvtColor(nv21_mat, img3, cv::COLOR_YUV2BGR_NV21);
-
+    //cv::imwrite("/data/data/com.lp.smsrecord/img3_bgr.jpg", img3);
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 3333");
     // 顺时针旋转90°
     cv::Mat bgr_rotated;
     cv::rotate(img3, bgr_rotated, cv::ROTATE_90_CLOCKWISE);
+    //cv::imwrite("/data/data/com.lp.smsrecord/bgr_rotated.jpg", bgr_rotated);
 
     env->ReleaseByteArrayElements(nv21, nv21_ptr, 0);
     
     // 2. 检测
     std::vector<Object> objects;
     api->detect(bgr_rotated, objects, detThresh);
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 4444");
     // 3. 检测补偿机制
     static std::vector<Object> last_objects_main_fixed;
     static int lost_count_main_fixed = 0;
     static int last_object_count_main_fixed = 0;
-
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 5555");
     // 检测后补偿 - 基于objects数量变化
     if (objects.size() != last_object_count_main_fixed && lost_count_main_fixed < max_lost_frames) {
         // 补偿
@@ -153,7 +162,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
         last_object_count_main_fixed = objects.size();
         lost_count_main_fixed = 0;
     }
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 6666");
     // 4. 选择最中心且最大的目标
     /*
         // 选择最中心最大目标的原理：
@@ -190,26 +199,27 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
             best_idx = i;
         }
     }
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 7777");
     // 5. 对主目标做姿态估计
     if (best_idx < 0) return nullptr;
     const Object* obj_ptr = &objects[best_idx];
     std::vector<keypoint> points;
     api->detect_pose(bgr_rotated, *obj_ptr, points);
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 8888");
     // 检查关键点数组是否有效
     if (points.empty()) {
         __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "关键点数组无效，返回null");
         return nullptr;
     }
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 9999");    
     // 6. 构造Java返回对象
     jclass poseResultCls = env->FindClass("com/example/posedetect/PoseResult");
     if (poseResultCls == nullptr) return nullptr;
     // 注意：构造方法签名要加上两个float
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 101010");
     jmethodID ctor = env->GetMethodID(poseResultCls, "<init>", "(FFFFF[IFFFFFFFF)V");
     if (ctor == nullptr) return nullptr;
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 111111");  
     // 角度补偿机制 - 基于角度是否为NaN
     /*
      // 角度补偿原理：
@@ -225,11 +235,11 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
     static float last_angleTrunkX_fixed = NAN, last_angleTrunkY_fixed = NAN, last_angleHeadX_fixed = NAN, last_angleHeadY_fixed = NAN;
     // 是否存在上一帧角度，如果不加此判断，则角度补偿机制会一直补偿
     static bool has_last_angles_fixed = false;
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 121212");
     // 先计算当前帧的角度
     std::vector<int> head_indices = {0, 1, 2, 3, 4};
     std::vector<int> trunk_indices = {5, 6, 11, 12};
-
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 131313");
     // 头部重心
     float sum_x = 0, sum_y = 0, sum_score = 0;
     int valid_head = 0;
@@ -252,7 +262,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
         head_gravity.x = head_gravity.y = NAN;
         head_valid = false;
     }
-
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 141414");
     // 躯干重心
     sum_x = sum_y = sum_score = 0;
     int valid_trunk = 0;
@@ -273,7 +283,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
     } else {
         trunk_gravity.x = trunk_gravity.y = NAN;
     }
-
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 151515");
     // 脚踝中点
     // ankle_valid: 脚踝中点有效
     bool ankle_valid = (points.size() > 16 &&
@@ -286,17 +296,17 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
     } else {
         ankle_center.x = ankle_center.y = NAN;
     }
-
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 161616");
     // 重心跳变检测（在角度计算之前）
     static cv::Point2f last_trunk_gravity_fixed(0, 0);
     static cv::Point2f last_head_gravity_fixed(0, 0);
     static bool has_last_gravity_fixed = false;
     static int frame_count_fixed = 0;
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 171717");
     frame_count_fixed++;
     bool gravity_jump_detected = false;
     std::string jump_info = "";
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 181818");
     float trunk_distance = 0.0f, head_distance = 0.0f;
     if (has_last_gravity_fixed) {
         // 检查躯干重心跳变
@@ -325,7 +335,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
             }
         }
     }
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 191919");
     // 重心跳变处理：简化逻辑，obj跳变根据重心跳变更新
     static cv::Point2f last_valid_trunk_gravity_fixed(0, 0), last_valid_head_gravity_fixed(0, 0);
     static std::vector<keypoint> last_valid_points_fixed;
@@ -334,13 +344,13 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
     static bool use_previous_frame_fixed = false;
     static int consecutive_jump_count_fixed = 0; // 连续跳变计数
     // 使用全局变量 max_consecutive_jumps_fixed，可通过Java接口设置
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 202020");
     // 检测到跳变时的处理
     if (gravity_jump_detected) {
         consecutive_jump_count_fixed++;
         __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "*** 重心跳变检测到！帧号: %d - %s ***", frame_count_fixed, jump_info.c_str());
         __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "连续跳变次数: %d/%d", consecutive_jump_count_fixed, max_consecutive_jumps_fixed);
-        
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "gravity_jump_detected: %d", gravity_jump_detected);
         // 如果连续跳变次数过多，重置计数并接受当前结果
         if (consecutive_jump_count_fixed >= max_consecutive_jumps_fixed) {
             __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "连续跳变次数过多，接受当前结果");
@@ -349,7 +359,10 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
         } else if (has_last_valid_results_fixed) {
             // 使用上一帧结果
             __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "使用上一帧的关键点、object和重心");
-            
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "last_valid_points_fixed: %d", last_valid_points_fixed.size());
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "last_valid_obj_fixed: %d", last_valid_obj_fixed.rect.x);
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "last_valid_trunk_gravity_fixed: %d", last_valid_trunk_gravity_fixed.x);
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "last_valid_head_gravity_fixed: %d", last_valid_head_gravity_fixed.x);
             // 记录纠正前的坐标
             cv::Point2f original_trunk = trunk_gravity;
             cv::Point2f original_head = head_gravity;
@@ -394,12 +407,12 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
             __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "  头部: (%.1f, %.1f)", head_gravity.x, head_gravity.y);
         }
     }
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 212121");
     // 保存当前重心用于下次检测
     last_trunk_gravity_fixed = trunk_gravity;
     last_head_gravity_fixed = head_gravity;
     has_last_gravity_fixed = true;
-
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 222222");
     // 计算当前帧的角度 - 以固定标志点作为参考点
     /*
      * 角度计算公式（以固定标志点作为参考点）：
@@ -422,7 +435,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
      * angleHeadY：标志点-头部角度Y（以标志点为原点，头部重心的角度）
     */
     float angleTrunkX = NAN, angleTrunkY = NAN, angleHeadX = NAN, angleHeadY = NAN;
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 232323");
     // 躯干角度-标志点
     if (trunk_valid) {
         float dx_trunk = trunk_gravity.x - fixedPointX;
@@ -437,11 +450,11 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
         angleHeadX = atan2(dy_head, dx_head) * 180.0f / CV_PI;
         angleHeadY = atan2(dx_head, dy_head) * 180.0f / CV_PI;
     }
-
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 242424");
     // 分别检查躯干角度和头部角度是否为NaN
     bool trunk_angle_is_nan = !std::isfinite(angleTrunkX) || !std::isfinite(angleTrunkY);
     bool head_angle_is_nan = !std::isfinite(angleHeadX) || !std::isfinite(angleHeadY);
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 252525");
     // 标志点-躯干角度补偿
     if (trunk_angle_is_nan && has_last_angles_fixed && trunk_angle_nan_count_fixed < max_angle_nan_frames) {
         __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "躯干角度补偿(FixedPoint): 检测到NaN角度，使用上一帧躯干角度, NaN计数: %d/%d", trunk_angle_nan_count_fixed, max_angle_nan_frames);
@@ -459,7 +472,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
             trunk_angle_nan_count_fixed = 0;
         }
     }
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 262626");
     // 标志点-头部角度补偿
     if (head_angle_is_nan && has_last_angles_fixed && head_angle_nan_count_fixed < max_angle_nan_frames) {
         __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "头部角度补偿(FixedPoint): 检测到NaN角度，使用上一帧头部角度, NaN计数: %d/%d", head_angle_nan_count_fixed, max_angle_nan_frames);
@@ -476,7 +489,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
             head_angle_nan_count_fixed = 0;
         }
     }
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 272727");
     // 使用正确的关键点数据（可能是上一帧的）
     const std::vector<keypoint>& display_points = use_previous_frame_fixed ? last_valid_points_fixed : points;
     jintArray kpArr = env->NewIntArray(display_points.size() * 2);
@@ -488,7 +501,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
     env->SetIntArrayRegion(kpArr, 0, kpVec.size(), kpVec.data());
     
     // 直接将这些角度返回给Java端，Java端用Float.isNaN判断有效性
-
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 282828");
     // JNI对象构造
     const Object& display_obj = use_previous_frame_fixed ? last_valid_obj_fixed : *obj_ptr;
     //返回值分别是：x, y, w, h, prob, keypoints, angleTrunkX, angleTrunkY, angleHeadX, angleHeadY, trunkCenterX, trunkCenterY, headCenterX, headCenterY
@@ -507,7 +520,185 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
     // 创建长度为1的数组
     jobjectArray jArr = env->NewObjectArray(1, poseResultCls, nullptr);
     env->SetObjectArrayElement(jArr, 0, poseObj);
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 292929");
+    return jArr;
+}
 
+// 新增：直接接收Bitmap的检测接口（简化版，无补偿）
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseBitmapWithFixedPoint(JNIEnv* env, jobject, jlong ptr,
+                                                                                   jobject bitmap, jfloat detThresh, jfloat keypointScoreThresh,
+                                                                                   jfloat fixedPointX, jfloat fixedPointY) {
+    auto* api = reinterpret_cast<PoseDetectAPI*>(ptr);
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseBitmapWithFixedPoint");
+    
+    // 参数有效性检查
+    if (!api || !bitmap || detThresh < 0 || keypointScoreThresh < 0) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "参数无效: api=%p, bitmap=%p, detThresh=%f, keypointScoreThresh=%f", 
+                           api, bitmap, detThresh, keypointScoreThresh);
+        return nullptr;
+    }
+    
+    // 将Android Bitmap转换为OpenCV Mat
+    AndroidBitmapInfo info;
+    void* pixels;
+    int ret = AndroidBitmap_getInfo(env, bitmap, &info);
+    if (ret != ANDROID_BITMAP_RESULT_SUCCESS) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "AndroidBitmap_getInfo failed: %d", ret);
+        return nullptr;
+    }
+    
+    ret = AndroidBitmap_lockPixels(env, bitmap, &pixels);
+    if (ret != ANDROID_BITMAP_RESULT_SUCCESS) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "AndroidBitmap_lockPixels failed: %d", ret);
+        return nullptr;
+    }
+    
+    // 创建OpenCV Mat
+    cv::Mat img(info.height, info.width, CV_8UC4, pixels);
+    cv::Mat bgr;
+    cv::cvtColor(img, bgr, cv::COLOR_RGBA2BGR);
+    
+    // 顺时针旋转90°
+    cv::Mat bgr_rotated = bgr.clone();
+    //cv::rotate(bgr, bgr_rotated, cv::ROTATE_90_CLOCKWISE);
+    
+    AndroidBitmap_unlockPixels(env, bitmap);
+    
+    // 2. 检测
+    std::vector<Object> objects;
+    api->detect(bgr_rotated, objects, detThresh);
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "检测到 %zu 个目标", objects.size());
+    
+    // 3. 选择最中心且最大的目标
+    int new_width = bgr_rotated.cols;
+    int new_height = bgr_rotated.rows;
+    float cx = new_width / 2.0f;
+    float cy = new_height / 2.0f;
+    int best_idx = -1;
+    float best_score = 1e9;
+    float best_area = 0;
+    for (size_t i = 0; i < objects.size(); ++i) {
+        // 误报检测：如果检测框占图片面积超过80%，则认为是误报
+        float image_area = new_width * new_height;
+        float object_area = objects[i].rect.width * objects[i].rect.height;
+        float area_ratio = object_area / image_area;
+        if (area_ratio > max_person_area_ratio) {
+            continue; // 跳过这个检测结果
+        }
+        const Object& obj = objects[i];
+        float obj_cx = obj.rect.x + obj.rect.width / 2.0f;
+        float obj_cy = obj.rect.y + obj.rect.height / 2.0f;
+        float dist2center = (obj_cx - cx) * (obj_cx - cx) + (obj_cy - cy) * (obj_cy - cy);
+        float area = obj.rect.width * obj.rect.height;
+        float score = dist2center - area * 0.01f;
+        if (score < best_score || (fabs(score - best_score) < 1e-3 && area > best_area)) {
+            best_score = score;
+            best_area = area;
+            best_idx = i;
+        }
+    }
+    
+    // 4. 对主目标做姿态估计
+    if (best_idx < 0) return nullptr;
+    const Object* obj_ptr = &objects[best_idx];
+    std::vector<keypoint> points;
+    api->detect_pose(bgr_rotated, *obj_ptr, points);
+    
+    // 检查关键点数组是否有效
+    if (points.empty()) {
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "关键点数组无效，返回null");
+        return nullptr;
+    }
+    
+    // 5. 构造Java返回对象
+    jclass poseResultCls = env->FindClass("com/example/posedetect/PoseResult");
+    if (poseResultCls == nullptr) return nullptr;
+    
+    jmethodID ctor = env->GetMethodID(poseResultCls, "<init>", "(FFFFF[IFFFFFFFF)V");
+    if (ctor == nullptr) return nullptr;
+    
+    // 6. 计算重心
+    std::vector<int> head_indices = {0, 1, 2, 3, 4};
+    std::vector<int> trunk_indices = {5, 6, 11, 12};
+    
+    // 头部重心
+    float sum_x = 0, sum_y = 0, sum_score = 0;
+    int valid_head = 0;
+    for (int idx : head_indices) {
+        if (idx < points.size() && points[idx].score > keypointScoreThresh) {
+            sum_x += points[idx].x * points[idx].score;
+            sum_y += points[idx].y * points[idx].score;
+            sum_score += points[idx].score;
+            valid_head++;
+        }
+    }
+    cv::Point2f head_gravity(0,0);
+    if (valid_head >= 2 && sum_score > 0) {
+        head_gravity.x = sum_x / sum_score;
+        head_gravity.y = sum_y / sum_score;
+    } else {
+        head_gravity.x = head_gravity.y = NAN;
+    }
+    
+    // 躯干重心
+    sum_x = sum_y = sum_score = 0;
+    int valid_trunk = 0;
+    for (int idx : trunk_indices) {
+        if (idx < points.size() && points[idx].score > keypointScoreThresh) {
+            sum_x += points[idx].x * points[idx].score;
+            sum_y += points[idx].y * points[idx].score;
+            sum_score += points[idx].score;
+            valid_trunk++;
+        }
+    }
+    cv::Point2f trunk_gravity(0,0);
+    if (valid_trunk >= 2 && sum_score > 0) {
+        trunk_gravity.x = sum_x / sum_score;
+        trunk_gravity.y = sum_y / sum_score;
+    } else {
+        trunk_gravity.x = trunk_gravity.y = NAN;
+    }
+    
+    // 7. 计算角度
+    float angleTrunkX = NAN, angleTrunkY = NAN, angleHeadX = NAN, angleHeadY = NAN;
+    
+    // 躯干角度-标志点
+    if (std::isfinite(trunk_gravity.x) && std::isfinite(trunk_gravity.y)) {
+        float dx_trunk = trunk_gravity.x - fixedPointX;
+        float dy_trunk = trunk_gravity.y - fixedPointY;
+        angleTrunkX = atan2(dy_trunk, dx_trunk) * 180.0f / CV_PI;
+        angleTrunkY = atan2(dx_trunk, dy_trunk) * 180.0f / CV_PI;
+    }
+    
+    // 头部角度-标志点
+    if (std::isfinite(head_gravity.x) && std::isfinite(head_gravity.y)) {
+        float dx_head = head_gravity.x - fixedPointX;
+        float dy_head = head_gravity.y - fixedPointY;
+        angleHeadX = atan2(dy_head, dx_head) * 180.0f / CV_PI;
+        angleHeadY = atan2(dx_head, dy_head) * 180.0f / CV_PI;
+    }
+    
+    // 8. 构造返回数据
+    jintArray kpArr = env->NewIntArray(points.size() * 2);
+    std::vector<jint> kpVec;
+    for (const auto& kp : points) {
+        kpVec.push_back(static_cast<jint>(kp.x));
+        kpVec.push_back(static_cast<jint>(kp.y));
+    }
+    env->SetIntArrayRegion(kpArr, 0, kpVec.size(), kpVec.data());
+    
+    // JNI对象构造
+    jobject poseObj = env->NewObject(poseResultCls, ctor,
+        obj_ptr->rect.x, obj_ptr->rect.y, obj_ptr->rect.width, obj_ptr->rect.height, obj_ptr->prob, kpArr,
+        angleTrunkX, angleTrunkY, angleHeadX, angleHeadY,
+        trunk_gravity.x, trunk_gravity.y, head_gravity.x, head_gravity.y);
+    env->DeleteLocalRef(kpArr);
+
+    // 创建长度为1的数组
+    jobjectArray jArr = env->NewObjectArray(1, poseResultCls, nullptr);
+    env->SetObjectArrayElement(jArr, 0, poseObj);
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseBitmapWithFixedPoint completed");
     return jArr;
 }
 

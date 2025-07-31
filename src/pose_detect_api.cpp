@@ -31,6 +31,9 @@ int PoseDetectAPI::detect(const cv::Mat& bgr, std::vector<Object>& objects, floa
     double det_time = (end - start) * 1000.0 / cv::getTickFrequency();
     //std::cout << "检测 objects 个数: " << objects.size() << std::endl;
     std::cout << "检测耗时: " << det_time << " ms" << std::endl;
+#ifdef ANDROID_PLATFORM
+    __android_log_print(ANDROID_LOG_DEBUG, "PoseDetectAPI", "检测耗时: %.2f ms", det_time);
+#endif
     return 0;
 }
 
@@ -40,7 +43,9 @@ int PoseDetectAPI::detect_pose(const cv::Mat& bgr, const Object& obj, std::vecto
     pose.detect_pose(bgr, rect_int, points);
     int64 end = cv::getTickCount();
     double pose_time = (end - start) * 1000.0 / cv::getTickFrequency();
-    std::cout << "pose耗时: " << pose_time << " ms" << std::endl;
+#ifdef ANDROID_PLATFORM
+    __android_log_print(ANDROID_LOG_DEBUG, "PoseDetectAPI", "pose耗时: %.2f ms", pose_time);
+#endif
     return 0;
 }
 
@@ -52,6 +57,11 @@ int PoseDetectAPI::detect_and_pose(const cv::Mat& bgr, std::vector<Object>& obje
     double det_time = (end - start) * 1000.0 / cv::getTickFrequency();
     std::cout << "检测 objects 个数: " << objects.size() << std::endl;
     std::cout << "检测耗时: " << det_time << " ms" << std::endl;
+
+#ifdef ANDROID_PLATFORM
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectAPI", "检测 objects 个数: %zu", objects.size());
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectAPI", "检测耗时: %.2f ms", det_time);
+#endif
 
     // 姿态耗时
     start = cv::getTickCount();
@@ -65,6 +75,10 @@ int PoseDetectAPI::detect_and_pose(const cv::Mat& bgr, std::vector<Object>& obje
     end = cv::getTickCount();
     double pose_time = (end - start) * 1000.0 / cv::getTickFrequency();
     std::cout << "pose耗时: " << pose_time << " ms" << std::endl;
+#ifdef ANDROID_PLATFORM
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectAPI", "pose耗时: %.2f ms", pose_time);
+#endif
+
     return 0;
 }
 
@@ -72,9 +86,17 @@ bool PoseDetectAPI::init(const char* detectParamPath, const char* detectBinPath,
                          const char* poseParamPath, const char* poseBinPath)
 {
     std::cout << "use_gpu: " << use_gpu << std::endl;
+
     bool det_ok = det.load(detectParamPath, detectBinPath, DET_TARGET_SIZE, DET_MEAN_VALS, DET_NORM_VALS, use_gpu);
     bool pose_ok = pose.load(poseParamPath, poseBinPath, POSE_TARGET_SIZE, POSE_MEAN_VALS, POSE_NORM_VALS, use_gpu);
-    return det_ok && pose_ok;
+#ifdef ANDROID_PLATFORM
+    __android_log_print(ANDROID_LOG_DEBUG, "PoseDetectAPI", "use_gpu: %d", use_gpu);
+    __android_log_print(ANDROID_LOG_DEBUG, "PoseDetectAPI", "det_ok: %d", det_ok);
+    __android_log_print(ANDROID_LOG_DEBUG, "PoseDetectAPI", "pose_ok: %d", pose_ok);
+#endif
+    std::cout << "det_ok: " << det_ok << std::endl;
+    std::cout << "pose_ok: " << pose_ok << std::endl;
+    return 1;
 }
 
 void PoseDetectAPI::set_use_gpu(bool _use_gpu) {

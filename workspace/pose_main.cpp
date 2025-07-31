@@ -1612,7 +1612,7 @@ int main(int argc, char **argv)
                 }
                 else
                 {
-                    if (cv::waitKey(0) == 27) break; // 按ESC退出
+                    if (cv::waitKey(2) == 27) break; // 按ESC退出
                 }
                 
             }

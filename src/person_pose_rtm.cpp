@@ -69,6 +69,10 @@ PersonPoseRtm::PersonPoseRtm()
     workspace_pool_allocator.set_size_compare_ratio(0.f);
 #ifdef ANDROID_PLATFORM
     ncnn::create_gpu_instance();
+    __android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "GPU设备数量: %d", ncnn::get_gpu_count());
+    for (int i = 0; i < ncnn::get_gpu_count(); i++) {
+        __android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "GPU设备 %d: %s", i, ncnn::get_gpu_info(i).device_name());
+    }
 #endif
 }
 
@@ -92,6 +96,9 @@ int PersonPoseRtm::load(const char *parampath, const char *modelpath, const int 
 
 #if NCNN_VULKAN
     personPoseRtmNet.opt.use_vulkan_compute = use_gpu;
+    __android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "GPU设置: use_gpu=%d, use_vulkan_compute=%d", use_gpu, personPoseRtmNet.opt.use_vulkan_compute);
+#else
+    __android_log_print(ANDROID_LOG_WARN, "PersonPoseRtm", "NCNN_VULKAN未启用，无法使用GPU");
 #endif
 
     personPoseRtmNet.opt.num_threads = num_threads;//ncnn::get_big_cpu_count();
@@ -209,6 +216,8 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
     int h = bgr.rows;
 	std::cout << "input image width: " << w << ", input image height: " << h << std::endl;
 	
+	// 检测GPU使用状态
+	__android_log_print(ANDROID_LOG_INFO, "PersonPoseRtm", "推理时GPU状态: use_vulkan_compute=%d", personPoseRtmNet.opt.use_vulkan_compute);
 	
     std::pair<cv::Mat, cv::Mat> crop_result_pair = preprocess(bgr, bbox); // crop_mat and affine_transform_reverse
 
