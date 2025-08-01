@@ -64,7 +64,7 @@ static cv::Mat GetAffineTransform(float center_x, float center_y, float scale_wi
 
 PersonPoseRtm::PersonPoseRtm()
 {
-	num_threads = 1;
+	num_threads = 4;
     blob_pool_allocator.set_size_compare_ratio(0.f);
     workspace_pool_allocator.set_size_compare_ratio(0.f);
 // #ifdef ANDROID_PLATFORM

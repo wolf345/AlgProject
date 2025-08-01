@@ -144,7 +144,7 @@ static void generate_proposals(const ncnn::Mat &feat_blob, int stride, float pro
 
 PersonDetectRtm::PersonDetectRtm()
 {
-    num_threads = 3;
+    num_threads = 1;
     blob_pool_allocator.set_size_compare_ratio(0.f);
     workspace_pool_allocator.set_size_compare_ratio(0.f);
 #ifdef ANDROID_PLATFORM

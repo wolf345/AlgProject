@@ -72,6 +72,9 @@ message(${NCNN_LIB_DIR})
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/bytetrack/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/eigen-3.3.8
+    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/eigen-3.3.8/Eigen
     #${CMAKE_CURRENT_SOURCE_DIR}/../3rdparty/ncnn/include/ncnn
     # ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/include/ncnn
     # &{CMAKE_CURRENT_BINARY_DIR}/3rdpartyncnn-20250503-android-vulkan/armeabi-v7a/include/glslang
@@ -93,6 +96,14 @@ if(BUILD_FOR_ANDROID)
     add_definitions(-DNCNN_VULKAN)
 endif()
 
+# Eigen 兼容性设置
+add_definitions(-DEIGEN_MPL2_ONLY)
+add_definitions(-DEIGEN_NO_DEBUG)
+add_definitions(-DEIGEN_DONT_PARALLELIZE)
+add_definitions(-DEIGEN_DISABLE_UNALIGNED_ARRAY_ASSERT)
+add_definitions(-DEIGEN_EXCEPTIONS)
+add_definitions(-DEIGEN_HAS_CXX11_NOEXCEPT)
+
 link_directories(${NCNN_LIB_DIR})
 
 if(NOT BUILD_FOR_ANDROID)
@@ -113,6 +124,12 @@ if(BUILD_FOR_ANDROID)
         src/person_pose_rtm.cpp
         src/pose_detect_api.cpp
         src/pose_detect_jni.cpp
+        #bytetrack
+        bytetrack/src/BYTETracker.cpp
+        bytetrack/src/STrack.cpp
+        bytetrack/src/kalmanFilter.cpp
+        bytetrack/src/lapjv.cpp
+        bytetrack/src/utils.cpp
     )
 else()
     add_library(pose_detector_api SHARED
@@ -122,6 +139,12 @@ else()
         src/person_pose_rtm.cpp
         src/pose_detect_api.cpp
         #不包含pose_detect_jni.cpp
+        #bytetrack
+        bytetrack/src/BYTETracker.cpp
+        bytetrack/src/STrack.cpp
+        bytetrack/src/kalmanFilter.cpp
+        bytetrack/src/lapjv.cpp
+        bytetrack/src/utils.cpp
     )
 endif()
 
