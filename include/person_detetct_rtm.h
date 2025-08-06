@@ -5,16 +5,16 @@
 #include "opencv2/opencv.hpp"
 #include <algorithm>
 #include <net.h>
-
+#include "BYTETracker.h"
 #define MAX_STRIDE 32
 
 using namespace std;
-struct Object
-{
-    cv::Rect_<float> rect;
-    int label;
-    float prob;
-};
+// struct Object
+// {
+//     cv::Rect_<float> rect;
+//     int label;
+//     float prob;
+// };
 
 class PersonDetectRtm
 {

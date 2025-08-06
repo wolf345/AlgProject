@@ -17,6 +17,18 @@ static float max_person_area_ratio = 0.8f;
 static float gravity_jump_threshold = 50.0f;
 static int max_consecutive_jumps_fixed = 10; // 最大连续跳变次数（可通过Java接口设置）
 
+// 多目标检测相关全局变量
+static int multi_target_top_n = -1; // 默认选择所有目标
+static int multi_target_selected_target = -1; // 默认对所有目标进行姿态检测
+static bool multi_target_use_area_sort = false; // 默认使用综合评分排序
+static float multi_target_fixed_point_x = 0.0f; // 默认固定点X坐标
+static float multi_target_fixed_point_y = 0.0f; // 默认固定点Y坐标
+static float multi_target_det_thresh = 0.3f; // 默认检测阈值
+static float multi_target_keypoint_score_thresh = 0.3f; // 默认关键点分数阈值
+static int multi_target_rotation = 1; // 默认旋转90° (0=0°, 1=90°, 2=180°, 3=270°)
+static bool is_first_frame_multi = true; // 标记多目标检测是否是第一帧
+static bool is_first_frame_main_fixed = true; // 标记主目标检测是否是第一帧
+
 extern "C" {
 
 JNIEXPORT jlong JNICALL
@@ -101,6 +113,65 @@ Java_com_example_posedetect_PoseDetectAPI_nativeSetMaxConsecutiveJumps(JNIEnv*, 
     }
 }
 
+// 设置多目标检测参数
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetMultiTargetTopN(JNIEnv*, jobject, jint value) {
+    multi_target_top_n = value;
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置多目标检测TopN: %d", multi_target_top_n);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetMultiTargetSelectedTarget(JNIEnv*, jobject, jint value) {
+    multi_target_selected_target = value;
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置多目标检测选中目标: %d", multi_target_selected_target);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetMultiTargetUseAreaSort(JNIEnv*, jobject, jboolean value) {
+    multi_target_use_area_sort = value;
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置多目标检测排序方法: %s", multi_target_use_area_sort ? "面积排序" : "综合评分排序");
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetMultiTargetFixedPoint(JNIEnv*, jobject, jfloat x, jfloat y) {
+    multi_target_fixed_point_x = x;
+    multi_target_fixed_point_y = y;
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置多目标检测固定点: (%.2f, %.2f)", multi_target_fixed_point_x, multi_target_fixed_point_y);
+}
+
+// 设置多目标检测阈值
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetMultiTargetDetThresh(JNIEnv*, jobject, jfloat value) {
+    if (value >= 0.0f && value <= 1.0f) {
+        multi_target_det_thresh = value;
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置多目标检测阈值: %.2f", multi_target_det_thresh);
+    } else {
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "非法检测阈值参数: %.2f，未生效", value);
+    }
+}
+
+// 设置多目标关键点分数阈值
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetMultiTargetKeypointScoreThresh(JNIEnv*, jobject, jfloat value) {
+    if (value >= 0.0f && value <= 1.0f) {
+        multi_target_keypoint_score_thresh = value;
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置多目标关键点分数阈值: %.2f", multi_target_keypoint_score_thresh);
+    } else {
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "非法关键点分数阈值参数: %.2f，未生效", value);
+    }
+}
+
+// 设置多目标图像旋转
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetMultiTargetRotation(JNIEnv*, jobject, jint value) {
+    if (value >= 0 && value <= 3) {
+        multi_target_rotation = value;
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置多目标图像旋转: %d (0=0°, 1=90°, 2=180°, 3=270°)", multi_target_rotation);
+    } else {
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "非法旋转参数: %d，未生效 (有效范围: 0-3)", value);
+    }
+}
+
 // 新增接口：只返回最中心且最大的目标，使用标志点作为角度计算固定点
 JNIEXPORT jobjectArray JNICALL
 Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithFixedPoint(JNIEnv* env, jobject, jlong ptr,
@@ -150,8 +221,8 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
     static int lost_count_main_fixed = 0;
     static int last_object_count_main_fixed = 0;
     __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 5555");
-    // 检测后补偿 - 基于objects数量变化
-    if (objects.size() != last_object_count_main_fixed && lost_count_main_fixed < max_lost_frames) {
+    // 检测后补偿 - 基于objects数量变化，第一帧不进行补偿
+    if (!is_first_frame_main_fixed && objects.size() != last_object_count_main_fixed && lost_count_main_fixed < max_lost_frames) {
         // 补偿
         objects = last_objects_main_fixed;
         lost_count_main_fixed++;
@@ -161,6 +232,10 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
         last_objects_main_fixed = objects;
         last_object_count_main_fixed = objects.size();
         lost_count_main_fixed = 0;
+        if (is_first_frame_main_fixed) {
+            is_first_frame_main_fixed = false;
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "主目标检测第一帧完成，后续将启用补偿机制");
+        }
     }
     __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 6666");
     // 4. 选择最中心且最大的目标
@@ -286,16 +361,16 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
     __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 151515");
     // 脚踝中点
     // ankle_valid: 脚踝中点有效
-    bool ankle_valid = (points.size() > 16 &&
-        points[15].score > keypointScoreThresh &&
-        points[16].score > keypointScoreThresh && std::isfinite(head_gravity.x));
-    cv::Point2f ankle_center(0,0);
-    if (ankle_valid) {
-        ankle_center.x = (points[15].x + points[16].x) / 2.0f;
-        ankle_center.y = (points[15].y + points[16].y) / 2.0f;
-    } else {
-        ankle_center.x = ankle_center.y = NAN;
-    }
+    // bool ankle_valid = (points.size() > 16 &&
+    //     points[15].score > keypointScoreThresh &&
+    //     points[16].score > keypointScoreThresh && std::isfinite(head_gravity.x));
+    // cv::Point2f ankle_center(0,0);
+    // if (ankle_valid) {
+    //     ankle_center.x = (points[15].x + points[16].x) / 2.0f;
+    //     ankle_center.y = (points[15].y + points[16].y) / 2.0f;
+    // } else {
+    //     ankle_center.x = ankle_center.y = NAN;
+    // }
     __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MainTargetWithFixedPoint 161616");
     // 重心跳变检测（在角度计算之前）
     static cv::Point2f last_trunk_gravity_fixed(0, 0);
@@ -507,8 +582,8 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
     //返回值分别是：x, y, w, h, prob, keypoints, angleTrunkX, angleTrunkY, angleHeadX, angleHeadY, trunkCenterX, trunkCenterY, headCenterX, headCenterY
     // x, y, w, h, prob: 检测框的左上角坐标、宽、高、置信度
     // keypoints: 关键点数组
-    // angleTrunkX, angleTrunkY: 躯干角度X, Y
-    // angleHeadX, angleHeadY: 头部角度X, Y
+    // angleTrunkX, angleTrunkY: 躯干-标志点角度, X, Y
+    // angleHeadX, angleHeadY: 头部-标志点角度, X, Y
     // trunkCenterX, trunkCenterY: 躯干重心X, Y
     // headCenterX, headCenterY: 头部重心X, Y
     jobject poseObj = env->NewObject(poseResultCls, ctor,
@@ -699,6 +774,296 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseBitmapWithFixedPoin
     jobjectArray jArr = env->NewObjectArray(1, poseResultCls, nullptr);
     env->SetObjectArrayElement(jArr, 0, poseObj);
     __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseBitmapWithFixedPoint completed");
+    return jArr;
+}
+
+// 新增：多目标检测接口（基于multi_target_demo逻辑，NV21格式）
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNIEnv* env, jobject, jlong ptr,
+                                                                              jbyteArray nv21, jint width, jint height) {
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MultiTarget begin!");  
+    
+    auto* api = reinterpret_cast<PoseDetectAPI*>(ptr);
+    //__android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MultiTarget");
+    
+    // 参数有效性检查
+    if (!api || !nv21 || width <= 0 || height <= 0) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "参数无效: api=%p, nv21=%p, width=%d, height=%d", 
+                           api, nv21, width, height);
+        return nullptr;
+    }
+   // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_det_thresh: %f", multi_target_det_thresh);
+    //__android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_keypoint_score_thresh: %f", multi_target_keypoint_score_thresh);
+    // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_top_n: %d", multi_target_top_n);
+    // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_selected_target: %d", multi_target_selected_target);
+    // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_use_area_sort: %d", multi_target_use_area_sort);
+    // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_fixed_point_x: %f", multi_target_fixed_point_x);
+    // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_fixed_point_y: %f", multi_target_fixed_point_y);
+    // 检查NV21数组大小
+    jsize nv21_length = env->GetArrayLength(nv21);
+    jsize expected_length = width * (height + height / 2);
+    if (nv21_length < expected_length) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "NV21数组大小不足: 实际=%d, 期望=%d", nv21_length, expected_length);
+        return nullptr;
+    }
+    // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nv21_length: %d", nv21_length);
+    // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "expected_length: %d", expected_length);
+    
+    // 1. 获取像素数据
+    jbyte* nv21_ptr = env->GetByteArrayElements(nv21, 0);
+    if (nv21_ptr == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "无法获取NV21数组元素");
+        return nullptr;
+    }
+    //__android_log_print(ANDROID_LOG_INFO, "PoseDetect", "111111");
+    cv::Mat nv21_mat(height + height / 2, width, CV_8UC1, (unsigned char*)nv21_ptr);
+    //cv::imwrite("/data/data/com.lp.smsrecord/nv21_mat.jpg", nv21_mat);
+    //__android_log_print(ANDROID_LOG_INFO, "PoseDetect", "222222");
+    cv::Mat img3;
+    //img3 = nv21_mat.clone();
+    cv::cvtColor(nv21_mat, img3, cv::COLOR_YUV2BGR_NV21);
+    //__android_log_print(ANDROID_LOG_INFO, "PoseDetect", "333333");
+    // 根据旋转参数进行旋转
+    cv::Mat bgr_rotated;
+    switch (multi_target_rotation) {
+        case 0: // 0° - 不旋转
+            bgr_rotated = img3.clone();
+            break;
+        case 1: // 90° - 顺时针旋转90°
+            cv::rotate(img3, bgr_rotated, cv::ROTATE_90_CLOCKWISE);
+            break;
+        case 2: // 180° - 顺时针旋转180°
+            cv::rotate(img3, bgr_rotated, cv::ROTATE_180);
+            break;
+        case 3: // 270° - 顺时针旋转270° (逆时针90°)
+            cv::rotate(img3, bgr_rotated, cv::ROTATE_90_COUNTERCLOCKWISE);
+            break;
+        default:
+            // 默认90°旋转
+            cv::rotate(img3, bgr_rotated, cv::ROTATE_90_CLOCKWISE);
+            break;
+    }
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "图像旋转: %d (0=0°, 1=90°, 2=180°, 3=270°)", multi_target_rotation);
+    env->ReleaseByteArrayElements(nv21, nv21_ptr, 0);
+    //__android_log_print(ANDROID_LOG_INFO, "PoseDetect", "555555");
+    //cv::imwrite("/data/data/com.lp.smsrecord/bgr_rotated.jpg", bgr_rotated);
+    //bgr_rotated = cv::Mat::zeros(height, width, CV_8UC3);
+    //bgr_rotated = cv::imread("/data/data/com.lp.smsrecord/person3.jpg",cv::IMREAD_COLOR);
+    
+    // 2. 检测
+    std::vector<Object> objects;
+    try {
+        api->detect(bgr_rotated, objects, multi_target_det_thresh);
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "检测到 %zu 个目标", objects.size());
+    } catch (const std::exception& e) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "检测过程中发生异常: %s", e.what());
+        return nullptr;
+    }
+    
+    // 3. 检测补偿机制
+    static std::vector<Object> last_objects_multi;
+    static int lost_count_multi = 0;
+    static int last_object_count_multi = 0;
+    
+    // 检测后补偿 - 基于objects数量变化，第一帧不进行补偿
+    if (!is_first_frame_multi && objects.size() != last_object_count_multi && lost_count_multi < max_lost_frames) {
+        // 补偿
+        objects = last_objects_multi;
+        lost_count_multi++;
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "检测补偿(MultiTarget): 使用上一帧结果, 丢失计数: %d/%d", lost_count_multi, max_lost_frames);
+    } else {
+        // 用新结果
+        last_objects_multi = objects;
+        last_object_count_multi = objects.size();
+        lost_count_multi = 0;
+        if (is_first_frame_multi) {
+            is_first_frame_multi = false;
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "第一帧检测完成，后续将启用补偿机制");
+        }
+    }
+    
+    // 4. 面积过滤和排序（支持两种排序方法）
+    int new_width = bgr_rotated.cols;
+    int new_height = bgr_rotated.rows;
+    float cx = multi_target_fixed_point_x;
+    float cy = multi_target_fixed_point_y;
+    std::vector<std::pair<int, float>> valid_objects; // <索引, 评分/面积>
+    
+    // 检查图像面积是否为0
+    float image_area = new_width * new_height;
+    if (image_area <= 0) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "图像面积无效: width=%d, height=%d", new_width, new_height);
+        return nullptr;
+    }
+    
+    for (size_t i = 0; i < objects.size(); ++i) {
+        float object_area = objects[i].rect.width * objects[i].rect.height;
+        float area_ratio = object_area / image_area;
+        
+        if (area_ratio > max_person_area_ratio) continue;
+        
+        if (multi_target_use_area_sort) {
+            // 面积排序：按面积降序
+            valid_objects.push_back({static_cast<int>(i), object_area});
+        } else {
+            // 综合评分排序：距离中心近且面积大的优先
+            float obj_cx = objects[i].rect.x + objects[i].rect.width / 2.0f;
+            float obj_cy = objects[i].rect.y + objects[i].rect.height / 2.0f;
+            float dist2center = (obj_cx - cx) * (obj_cx - cx) + (obj_cy - cy) * (obj_cy - cy);
+            float score = dist2center - object_area * 0.01f;
+            valid_objects.push_back({static_cast<int>(i), score});
+        }
+    }
+    
+    // 根据排序方法选择排序规则
+    if (multi_target_use_area_sort) {
+        // 按面积降序排序（面积大的优先）
+        std::sort(valid_objects.begin(), valid_objects.end(), 
+                  [](const std::pair<int, float>& a, const std::pair<int, float>& b) {
+                      return a.second > b.second;
+                  });
+    } else {
+        // 按综合评分升序排序（评分越低越好）
+        std::sort(valid_objects.begin(), valid_objects.end(), 
+                  [](const std::pair<int, float>& a, const std::pair<int, float>& b) {
+                      return a.second < b.second;
+                  });
+    }
+    
+    // 选择目标数量：如果topN为-1，则选择所有有效目标
+    int selected_count;
+    if (multi_target_top_n == -1) {
+        selected_count = static_cast<int>(valid_objects.size());
+    } else {
+        selected_count = std::min(multi_target_top_n, static_cast<int>(valid_objects.size()));
+    }
+    
+    std::vector<int> selected_indices;
+    for (int i = 0; i < selected_count && i < static_cast<int>(valid_objects.size()); ++i) {
+        selected_indices.push_back(valid_objects[i].first);
+    }
+    
+    // 检查selectedTarget是否超出范围
+    if (multi_target_selected_target >= 0 && multi_target_selected_target >= selected_count) {
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "警告: selectedTarget (%d) 超出目标数量范围 (0-%d)，将不进行姿态检测", multi_target_selected_target, selected_count-1);
+    }
+    
+    // 5. 对选中的目标进行姿态估计（根据selectedTarget参数决定）
+    std::vector<std::vector<keypoint>> all_points;
+    std::vector<Object> selected_objects;
+    std::vector<bool> pose_detected; // 标记哪些目标进行了姿态检测
+    
+    for (size_t i = 0; i < selected_indices.size(); ++i) {
+        int idx = selected_indices[i];
+        
+        // 检查索引是否有效
+        if (idx < 0 || idx >= static_cast<int>(objects.size())) {
+            __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "无效的目标索引: %d, 总目标数: %zu", idx, objects.size());
+            continue;
+        }
+        
+        const Object& obj = objects[idx];
+        selected_objects.push_back(obj);
+        
+        // 判断是否需要对当前目标进行姿态检测
+        bool should_detect_pose = (multi_target_selected_target == -1) || (static_cast<int>(i) == multi_target_selected_target);
+        
+        std::vector<keypoint> points;
+        if (should_detect_pose) {
+            try {
+                api->detect_pose(bgr_rotated, obj, points);
+                for (auto& point : points) {
+                    if (point.score < multi_target_keypoint_score_thresh) {
+                        point.x = -1;
+                        point.y = -1;
+                    }
+                }
+                __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "对目标 %zu (索引 %d) 进行姿态检测", i + 1, idx);
+            } catch (const std::exception& e) {
+                __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "姿态检测失败: %s", e.what());
+                points.clear(); // 确保points为空
+            }
+        } else {
+            if (multi_target_selected_target >= 0 && multi_target_selected_target >= selected_count) {
+                __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "跳过目标 %zu (索引 %d) 的姿态检测 (selectedTarget超出范围)", i + 1, idx);
+            } else {
+                __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "跳过目标 %zu (索引 %d) 的姿态检测", i + 1, idx);
+            }
+        }
+        all_points.push_back(points);
+        pose_detected.push_back(should_detect_pose);
+    }
+    
+    // 检查是否有有效的目标
+    if (selected_objects.empty()) {
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "没有有效的目标被处理");
+        return nullptr;
+    }
+    
+    // 6. 构造Java返回对象
+    jclass poseResultCls = env->FindClass("com/example/posedetect/PoseResult");
+    if (poseResultCls == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "无法找到PoseResult类");
+        return nullptr;
+    }
+    
+    jmethodID ctor = env->GetMethodID(poseResultCls, "<init>", "(FFFFF[IFFFFFFFF)V");
+    if (ctor == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "无法找到PoseResult构造函数");
+        return nullptr;
+    }
+    
+    // 创建返回数组
+    jobjectArray jArr = env->NewObjectArray(selected_objects.size(), poseResultCls, nullptr);
+    if (jArr == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "无法创建返回数组");
+        return nullptr;
+    }
+    
+    for (size_t target_idx = 0; target_idx < selected_objects.size(); ++target_idx) {
+        const Object& obj = selected_objects[target_idx];
+        const std::vector<keypoint>& points = all_points[target_idx];
+        bool pose_detected_for_this_target = pose_detected[target_idx];
+        
+        // 重心直接赋值为NaN
+        cv::Point2f trunk_gravity(NAN, NAN), head_gravity(NAN, NAN);
+        float angleTrunkX = NAN, angleTrunkY = NAN, angleHeadX = NAN, angleHeadY = NAN;
+        
+        // 构造关键点数组
+        jintArray kpArr = env->NewIntArray(points.size() * 2);
+        if (kpArr == nullptr) {
+            __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "无法创建关键点数组");
+            continue;
+        }
+        
+        std::vector<jint> kpVec;
+        for (const auto& kp : points) {
+            kpVec.push_back(static_cast<jint>(kp.x));
+            kpVec.push_back(static_cast<jint>(kp.y));
+        }
+        
+        if (!kpVec.empty()) {
+            env->SetIntArrayRegion(kpArr, 0, kpVec.size(), kpVec.data());
+        }
+        
+        // 构造PoseResult对象
+        jobject poseObj = env->NewObject(poseResultCls, ctor,
+            obj.rect.x, obj.rect.y, obj.rect.width, obj.rect.height, obj.prob, kpArr,
+            angleTrunkX, angleTrunkY, angleHeadX, angleHeadY,
+            trunk_gravity.x, trunk_gravity.y, head_gravity.x, head_gravity.y);
+        
+        if (poseObj == nullptr) {
+            __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "无法创建PoseResult对象");
+            env->DeleteLocalRef(kpArr);
+            continue;
+        }
+        
+        env->SetObjectArrayElement(jArr, target_idx, poseObj);
+        env->DeleteLocalRef(kpArr);
+        env->DeleteLocalRef(poseObj);
+    }
+    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MultiTarget completed, 返回 %zu 个目标", selected_objects.size());
     return jArr;
 }
 
