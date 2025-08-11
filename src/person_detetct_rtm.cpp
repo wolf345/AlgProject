@@ -195,6 +195,7 @@ int PersonDetectRtm::load(const char *parampath, const char *modelpath, const in
 int PersonDetectRtm::detect(const cv::Mat &bgr, std::vector<Object> &objects, float prob_threshold, float nms_threshold)
 {
 
+    //cv::Mat bbgr = cv::imread("/data/data/com.lp.smsrecord/person3.jpg");
     int width = bgr.cols;
     int height = bgr.rows;
 
@@ -283,6 +284,9 @@ int PersonDetectRtm::detect(const cv::Mat &bgr, std::vector<Object> &objects, fl
         objects[i].rect.width = x1 - x0;
         objects[i].rect.height = y1 - y0;
     }
+    
+   
+    //cv::imwrite("/data/data/com.lp.smsrecord/bbgr.jpg", bgr);
 
     return 0;
 }

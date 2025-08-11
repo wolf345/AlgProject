@@ -125,11 +125,11 @@ if(BUILD_FOR_ANDROID)
         src/pose_detect_api.cpp
         src/pose_detect_jni.cpp
         #bytetrack
-        bytetrack/src/BYTETracker.cpp
-        bytetrack/src/STrack.cpp
-        bytetrack/src/kalmanFilter.cpp
-        bytetrack/src/lapjv.cpp
-        bytetrack/src/utils.cpp
+        # bytetrack/src/BYTETracker.cpp
+        # bytetrack/src/STrack.cpp
+        # bytetrack/src/kalmanFilter.cpp
+        # bytetrack/src/lapjv.cpp
+        # bytetrack/src/utils.cpp
     )
 else()
     add_library(pose_detector_api SHARED
@@ -140,11 +140,11 @@ else()
         src/pose_detect_api.cpp
         #不包含pose_detect_jni.cpp
         #bytetrack
-        bytetrack/src/BYTETracker.cpp
-        bytetrack/src/STrack.cpp
-        bytetrack/src/kalmanFilter.cpp
-        bytetrack/src/lapjv.cpp
-        bytetrack/src/utils.cpp
+        # bytetrack/src/BYTETracker.cpp
+        # bytetrack/src/STrack.cpp
+        # bytetrack/src/kalmanFilter.cpp
+        # bytetrack/src/lapjv.cpp
+        # bytetrack/src/utils.cpp
     )
 endif()
 

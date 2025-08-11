@@ -1511,6 +1511,244 @@ cv::Mat track_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, float de
     return result;
 }
 
+// 避免关键点延时的多目标推理与可视化
+cv::Mat multi_target_demo_no_delay(PoseDetectAPI &pose_api, const cv::Mat &input_image, float detThresh, float keypointScoreThresh, int topN = -1, int selectedTarget = -1, bool useAreaSort = false, float cx = 0, float cy = 0)
+{
+    static std::vector<Object> last_objects;
+    static std::vector<std::vector<keypoint>> last_keypoints;
+    static int frame_count = 0;
+    static float max_person_area_ratio = 0.8f;
+    static float iou_threshold = 0.3f;
+    static int max_track_frames = 10; // 最大跟踪帧数，避免长时间延时
+    
+    std::vector<Object> objects;
+    cv::Mat image = input_image.clone();
+    frame_count++;
+
+    // 1. 检测
+    pose_api.detect(image, objects, detThresh);
+
+    // 2. 目标匹配和跟踪
+    std::vector<std::pair<int, float>> valid_objects; // <索引, 评分/面积>
+    std::vector<std::vector<keypoint>> current_keypoints;
+    std::vector<bool> is_tracked_object(objects.size(), false);
+    
+    int width = image.cols, height = image.rows;
+    
+    for (size_t i = 0; i < objects.size(); ++i) {
+        float image_area = width * height;
+        float object_area = objects[i].rect.width * objects[i].rect.height;
+        float area_ratio = object_area / image_area;
+        
+        if (area_ratio > max_person_area_ratio) continue;
+        
+        // 尝试与上一帧的目标匹配
+        float best_iou = 0.0f;
+        int best_match = -1;
+        
+        for (size_t j = 0; j < last_objects.size(); ++j) {
+            cv::Rect intersection = objects[i].rect & last_objects[j].rect;
+            float intersection_area = intersection.area();
+            float union_area = objects[i].rect.area() + last_objects[j].rect.area() - intersection_area;
+            float iou = intersection_area / union_area;
+            
+            if (iou > best_iou && iou > iou_threshold) {
+                best_iou = iou;
+                best_match = j;
+            }
+        }
+        
+        if (best_match >= 0) {
+            is_tracked_object[i] = true;
+        }
+        
+        if (useAreaSort) {
+            valid_objects.push_back({static_cast<int>(i), object_area});
+        } else {
+            float obj_cx = objects[i].rect.x + objects[i].rect.width / 2.0f;
+            float obj_cy = objects[i].rect.y + objects[i].rect.height / 2.0f;
+            float dist2center = (obj_cx - cx) * (obj_cx - cx) + (obj_cy - cy) * (obj_cy - cy);
+            float score = dist2center - object_area * 0.01f;
+            valid_objects.push_back({static_cast<int>(i), score});
+        }
+    }
+    
+    // 排序
+    if (useAreaSort) {
+        std::sort(valid_objects.begin(), valid_objects.end(), 
+                  [](const std::pair<int, float>& a, const std::pair<int, float>& b) {
+                      return a.second > b.second;
+                  });
+    } else {
+        std::sort(valid_objects.begin(), valid_objects.end(), 
+                  [](const std::pair<int, float>& a, const std::pair<int, float>& b) {
+                      return a.second < b.second;
+                  });
+    }
+    
+    // 选择目标数量
+    int selected_count;
+    if (topN == -1) {
+        selected_count = static_cast<int>(valid_objects.size());
+    } else {
+        selected_count = std::min(topN, static_cast<int>(valid_objects.size()));
+    }
+    
+    std::vector<int> selected_indices;
+    for (int i = 0; i < selected_count; ++i) {
+        selected_indices.push_back(valid_objects[i].first);
+    }
+    
+    // 3. 姿态检测（避免延时）
+    std::vector<std::vector<keypoint>> all_points;
+    std::vector<Object> selected_objects;
+    std::vector<bool> pose_detected;
+    
+    for (size_t i = 0; i < selected_indices.size(); ++i) {
+        int idx = selected_indices[i];
+        const Object& obj = objects[idx];
+        selected_objects.push_back(obj);
+        
+        bool should_detect_pose = (selectedTarget == -1) || (static_cast<int>(i) == selectedTarget);
+        
+        std::vector<keypoint> points;
+        if (should_detect_pose) {
+            // 关键改进：只对跟踪的目标使用补偿，新目标直接检测
+            if (is_tracked_object[idx] && frame_count <= max_track_frames) {
+                // 查找匹配的上一帧关键点
+                for (size_t j = 0; j < last_objects.size(); ++j) {
+                    cv::Rect intersection = obj.rect & last_objects[j].rect;
+                    float intersection_area = intersection.area();
+                    float union_area = obj.rect.area() + last_objects[j].rect.area() - intersection_area;
+                    float iou = intersection_area / union_area;
+                    
+                    if (iou > iou_threshold && j < last_keypoints.size()) {
+                        points = last_keypoints[j];
+                        std::cout << "目标 " << i + 1 << " 使用跟踪关键点，IOU: " << iou << std::endl;
+                        break;
+                    }
+                }
+            }
+            
+            // 如果没有找到匹配的关键点或不是跟踪目标，进行新检测
+            if (points.empty()) {
+                pose_api.detect_pose(image, obj, points);
+                std::cout << "目标 " << i + 1 << " 进行新姿态检测" << std::endl;
+            }
+        }
+        
+        all_points.push_back(points);
+        pose_detected.push_back(should_detect_pose);
+    }
+    
+    // 4. 可视化
+    const int num_joints = 18;
+    int skele_index[][2] = {
+        {0, 1}, {0, 2}, {1, 3}, {2, 4}, {0, 5}, {0, 6}, {5, 6}, {5, 7}, {7, 9},
+        {6, 8}, {8, 10}, {11, 12}, {5, 11}, {11, 13}, {13, 15}, {6, 12}, {12, 14}, {14, 16}
+    };
+    
+    cv::Scalar target_colors[] = {
+        cv::Scalar(0, 255, 0),   // 绿色
+        cv::Scalar(255, 0, 0),   // 蓝色
+        cv::Scalar(0, 0, 255),   // 红色
+        cv::Scalar(255, 255, 0), // 青色
+        cv::Scalar(255, 0, 255), // 紫色
+        cv::Scalar(0, 255, 255), // 黄色
+        cv::Scalar(128, 0, 128), // 深紫色
+        cv::Scalar(0, 128, 128), // 深青色
+        cv::Scalar(128, 128, 0), // 橄榄色
+        cv::Scalar(255, 128, 0)  // 橙色
+    };
+    
+    for (size_t target_idx = 0; target_idx < selected_objects.size(); ++target_idx) {
+        const Object& obj = selected_objects[target_idx];
+        const std::vector<keypoint>& points = all_points[target_idx];
+        bool pose_detected_for_this_target = pose_detected[target_idx];
+        bool is_tracked = is_tracked_object[selected_indices[target_idx]];
+        
+        // 画检测框
+        cv::Scalar box_color = target_colors[target_idx % 10];
+        cv::rectangle(image, obj.rect, box_color, 2);
+        
+        // 在检测框上添加目标标签
+        std::string target_text = "TARGET " + std::to_string(target_idx + 1);
+        if (!pose_detected_for_this_target) {
+            target_text += " (NO POSE)";
+        }
+        if (is_tracked) {
+            target_text += " (TRACKED)";
+        }
+        
+        int baseLine = 0;
+        cv::Size label_size = cv::getTextSize(target_text, cv::FONT_HERSHEY_SIMPLEX, 0.8, 2, &baseLine);
+        
+        int x = obj.rect.x;
+        int y = obj.rect.y - label_size.height - baseLine;
+        if (y < 0) y = 0;
+        if (x + label_size.width > image.cols) x = image.cols - label_size.width;
+        
+        cv::rectangle(image, cv::Rect(cv::Point(x, y), cv::Size(label_size.width, label_size.height + baseLine)), box_color, -1);
+        cv::putText(image, target_text, cv::Point(x, y + label_size.height), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0,0,0), 2);
+        
+        // 绘制骨架线和关键点
+        if (pose_detected_for_this_target) {
+            // 画骨架线
+            for (int j = 0; j < num_joints; j++) {
+                int idx1 = skele_index[j][0];
+                int idx2 = skele_index[j][1];
+                if (idx1 < points.size() && idx2 < points.size() && 
+                    points[idx1].score > keypointScoreThresh && points[idx2].score > keypointScoreThresh) {
+                    cv::line(image,
+                             cv::Point(int(points[idx1].x+0.5f), int(points[idx1].y+0.5f)),
+                             cv::Point(int(points[idx2].x+0.5f), int(points[idx2].y+0.5f)),
+                             box_color, 2);
+                }
+            }
+            
+            // 画关键点
+            for (int j = 0; j < points.size() && j < num_joints; j++) {
+                if (points[j].score > keypointScoreThresh) {
+                    cv::Point pt(int(points[j].x+0.5f), int(points[j].y+0.5f));
+                    cv::circle(image, pt, 3, cv::Scalar(100,255,150), -1);
+                    cv::putText(image, std::to_string(j), pt + cv::Point(5, -5), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,0,255), 1);
+                }
+            }
+        }
+        
+        // 显示目标信息
+        float object_area = obj.rect.width * obj.rect.height;
+        std::string pose_status = pose_detected_for_this_target ? "detected" : "not detected";
+        std::string track_status = is_tracked ? "tracked" : "new";
+        std::string sort_value_name = useAreaSort ? "Area" : "Score";
+        std::string info_text = "Target " + std::to_string(target_idx + 1) + " - " + sort_value_name + ": " + 
+                               std::to_string(int(valid_objects[target_idx].second)) + 
+                               " - Area: " + std::to_string(int(object_area)) + 
+                               " - Points: " + std::to_string(points.size()) +
+                               " - Pose: " + pose_status + " - " + track_status;
+        cv::putText(image, info_text, cv::Point(30, 50 + target_idx * 30), 
+                    cv::FONT_HERSHEY_SIMPLEX, 0.6, box_color, 2);
+    }
+    
+    // 显示总体信息
+    std::string selected_target_info = (selectedTarget == -1) ? "ALL" : std::to_string(selectedTarget);
+    std::string sort_method = useAreaSort ? "Area Sort" : "Score Sort";
+    std::string total_info = "Total Objects: " + std::to_string(objects.size()) + 
+                            " | Valid: " + std::to_string(valid_objects.size()) + 
+                            " | Selected: " + std::to_string(selected_count) + 
+                            " | TopN: " + std::to_string(topN) +
+                            " | Sort: " + sort_method +
+                            " | Pose Target: " + selected_target_info +
+                            " | Frame: " + std::to_string(frame_count);
+    cv::putText(image, total_info, cv::Point(30, 30), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255,255,255), 2);
+    
+    // 保存当前帧信息用于下一帧
+    last_objects = objects;
+    last_keypoints = all_points;
+    
+    return image;
+}
+
 // 多目标推理与可视化（带检测补偿和面积排序）
 cv::Mat multi_target_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, float detThresh, float keypointScoreThresh, int topN = -1, int selectedTarget = -1, bool useAreaSort = false, float cx = 0, float cy = 0)
 {
@@ -1764,6 +2002,510 @@ cv::Mat multi_target_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, f
     }
     
     return image;
+}
+// 图像裁剪相关参数
+static float image_crop_width_ratio = 1.0f;   // 图像宽度裁剪比例，默认1.0（不裁剪）
+static float image_crop_height_ratio = 1.0f;  // 图像高度裁剪比例，默认1.0（不裁剪）
+// 带运动检测的多目标推理与可视化
+cv::Mat multi_target_demo_with_motion_detection(PoseDetectAPI &pose_api, const cv::Mat &input_image, float detThresh, float keypointScoreThresh, int topN = -1, int selectedTarget = -1, bool useAreaSort = false, float cx = 0, float cy = 0)
+{
+    static std::vector<Object> last_objects_multi;
+    static std::vector<cv::Point2f> last_centers_multi; // 保存上一帧目标中心点
+    static int lost_count_multi = 0;
+    static int max_lost_frames = 10;            // 减少补偿帧数，提高响应速度
+    static float max_person_area_ratio = 0.8f;  // 人体最大面积占比，默认0.8，范围0-1，用于过滤非人体
+    static float edge_threshold = 0.05f;       // 边缘阈值，距离边缘35%以内
+    static int edge_target_count = 0;          // 记录接近边缘的目标数量
+    static int last_edge_target_count = 0;     // 记录上一帧接近边缘的目标数量
+    
+    // 16:9处理方式（可通过参数或全局变量设置）
+    static bool use_crop_for_16_9 = true;      // true=裁切为9:9，false=补padding为9:9
+    
+    
+    
+    std::vector<Object> objects;
+    cv::Mat image = input_image.clone();
+    cv::Mat draw_image = input_image.clone();  // 用于最后绘制
+
+    // 1. 智能图像裁剪
+    int crop_x = 0, crop_y = 0;
+    int crop_width = 0, crop_height = 0;
+    int original_width = input_image.cols;
+    int original_height = input_image.rows;
+    bool did_crop = false;
+    bool is_auto_crop_16_9 = false; // 标记是否进行了16:9自动裁剪
+    cv::Mat crop_image = input_image.clone(); // 默认全图
+    
+         // 检查是否为精确的16:9宽高比，如果是则自动裁剪为9:9（正方形）
+     bool is_exact_16_9 = (original_width * 9 == original_height * 16);
+     
+           if (is_exact_16_9) { // 精确的16:9比例判断
+         if (use_crop_for_16_9) {
+             // 裁剪为9:9（正方形）
+             int square_size = std::min(original_width, original_height);
+             crop_width = square_size;
+             crop_height = square_size;
+             crop_x = (original_width - crop_width) / 2;
+             crop_y = (original_height - crop_height) / 2;
+             cv::Rect crop_rect(crop_x, crop_y, crop_width, crop_height);
+             crop_image = input_image(crop_rect).clone();
+             did_crop = true;
+             is_auto_crop_16_9 = true;
+             std::cout << "检测到精确16:9图像，裁剪为9:9: " << original_width << "x" << original_height 
+                       << " -> " << crop_width << "x" << crop_height << ", 偏移(" << crop_x << "," << crop_y << ")" << std::endl;
+             
+             if (cx > 0 || cy > 0) {
+                 float cx_ratio = cx / original_width;
+                 float cy_ratio = cy / original_height;
+                 cx = cx_ratio * crop_width;
+                 cy = cy_ratio * crop_height;
+                 std::cout << "坐标调整: cx=" << cx << ", cy=" << cy << " (基于裁剪后尺寸)" << std::endl;
+             }
+         } else {
+             // 补padding为9:9（正方形）
+             int square_size = std::max(original_width, original_height);
+             crop_width = square_size;
+             crop_height = square_size;
+             crop_x = (square_size - original_width) / 2;
+             crop_y = (square_size - original_height) / 2;
+             
+             // 创建正方形画布并居中放置原图
+             crop_image = cv::Mat::zeros(square_size, square_size, input_image.type());
+             cv::Rect roi(crop_x, crop_y, original_width, original_height);
+             input_image.copyTo(crop_image(roi));
+             
+             did_crop = false; // padding不算裁剪，坐标不需要偏移
+             is_auto_crop_16_9 = true;
+             std::cout << "检测到精确16:9图像，补padding为9:9: " << original_width << "x" << original_height 
+                       << " -> " << crop_width << "x" << crop_height << ", padding偏移(" << crop_x << "," << crop_y << ")" << std::endl;
+             
+             // padding模式下，中心点坐标需要加上偏移
+             if (cx > 0 || cy > 0) {
+                 cx += crop_x;
+                 cy += crop_y;
+                 std::cout << "坐标调整: cx=" << cx << ", cy=" << cy << " (加上padding偏移)" << std::endl;
+             }
+         }
+    } else if (image_crop_width_ratio < 1.0f || image_crop_height_ratio < 1.0f) {
+        // 手动设置的裁剪比例
+        crop_width = static_cast<int>(original_width * image_crop_width_ratio);
+        crop_height = static_cast<int>(original_height * image_crop_height_ratio);
+        crop_x = (original_width - crop_width) / 2;
+        crop_y = (original_height - crop_height) / 2;
+        std::cout << "手动裁剪: 原始尺寸 " << original_width << "x" << original_height 
+                  << " -> 裁剪后 " << crop_width << "x" << crop_height << ", 偏移(" << crop_x << "," << crop_y << ")" << std::endl;
+        cv::Rect crop_rect(crop_x, crop_y, crop_width, crop_height);
+        crop_image = input_image(crop_rect).clone();
+        did_crop = true;
+        if (cx > 0 || cy > 0) {
+            float cx_ratio = cx / original_width;
+            float cy_ratio = cy / original_height;
+            cx = cx_ratio * crop_width;
+            cy = cy_ratio * crop_height;
+            std::cout << "坐标调整: cx=" << cx << ", cy=" << cy << " (基于裁剪后尺寸)" << std::endl;
+        }
+    }
+
+
+    // 2. 检测
+    std::cout << "开始检测，图像尺寸: " << crop_image.cols << "x" << crop_image.rows 
+              << ", 检测阈值: " << detThresh << std::endl;
+    
+    // 检查图像是否为空或尺寸过小   
+    if (crop_image.empty()) {
+        std::cout << "错误：裁剪后的图像为空！" << std::endl;
+        return input_image;
+    }
+    
+    if (crop_image.cols < 64 || crop_image.rows < 64) {
+        std::cout << "警告：裁剪后的图像尺寸过小: " << crop_image.cols << "x" << crop_image.rows << std::endl;
+    }
+    
+    // 智能检测（带备用检测机制）
+    bool used_fallback = false; // 标记是否使用了备用检测
+    
+    // 第一次检测：使用裁剪后的图像
+    pose_api.detect(crop_image, objects, detThresh);
+    std::cout << "首次检测完成，检测到 " << objects.size() << " 个目标" << std::endl;
+    
+         // 如果是16:9自动裁剪（非padding）且未检测到目标，则使用原图进行备用检测
+     if (is_auto_crop_16_9 && use_crop_for_16_9 && objects.empty()) {
+         std::cout << "16:9裁剪图像未检测到目标，使用原图进行备用检测" << std::endl;
+         
+         // 重置裁剪参数
+         crop_x = crop_y = 0;
+         crop_width = original_width;
+         crop_height = original_height;
+         crop_image = input_image.clone();
+         did_crop = false;
+         used_fallback = true;
+         
+         // 使用原图进行检测
+         pose_api.detect(crop_image, objects, detThresh);
+         std::cout << "备用检测完成，检测到 " << objects.size() << " 个目标" << std::endl;
+     }
+    
+    // 输出最终检测结果
+    if (used_fallback) {
+        std::cout << "最终使用备用检测结果，目标数量: " << objects.size() << std::endl;
+    }
+    
+    // 输出检测到的目标信息（裁剪坐标）
+    for (size_t i = 0; i < objects.size(); ++i) {
+        const auto& obj = objects[i];
+        std::cout << "目标 " << i << ": 位置(" << obj.rect.x << "," << obj.rect.y 
+                  << ") 尺寸(" << obj.rect.width << "x" << obj.rect.height 
+                  << ") 置信度=" << obj.prob << std::endl;
+    }
+
+    // 3. 运动检测和智能补偿机制
+    static int last_object_count_multi = 0;
+    static bool is_first_frame_multi = true; // 标记多目标检测是否是第一帧
+    
+    // 计算当前帧目标中心点（裁剪坐标）
+    std::vector<cv::Point2f> current_centers;
+    for (const auto& obj : objects) {
+        cv::Point2f center(obj.rect.x + obj.rect.width / 2.0f, 
+                          obj.rect.y + obj.rect.height / 2.0f);
+        current_centers.push_back(center);
+    }
+    
+    // 边缘检测（使用裁剪图尺寸和坐标）
+    bool should_compensate = true;
+    int edge_targets = 0;
+    
+    // 检查当前帧有多少目标接近边缘（使用框边缘计算）
+    for (size_t i = 0; i < objects.size(); ++i) {
+        const cv::Rect& rect = objects[i].rect;
+        
+        // 计算框边缘到图像边缘的距离（使用裁剪图尺寸）
+        float left_distance = (float)rect.x / crop_image.cols;
+        float right_distance = (float)(crop_image.cols - rect.x - rect.width) / crop_image.cols;
+        float top_distance = (float)rect.y / crop_image.rows;
+        float bottom_distance = (float)(crop_image.rows - rect.y - rect.height) / crop_image.rows;
+        
+        // 只检查左右边缘，不包括上下边缘
+        bool near_left = left_distance < edge_threshold;
+        bool near_right = right_distance < edge_threshold;
+        
+        bool near_edge = near_left || near_right;
+        
+        if (near_edge) {
+            edge_targets++;
+            std::string edge_info = "目标 " + std::to_string(i) + " 接近左右边缘 (";
+            if (near_left) edge_info += "左:" + std::to_string(left_distance).substr(0,4);
+            if (near_right) edge_info += " 右:" + std::to_string(right_distance).substr(0,4);
+            edge_info += ")";
+            std::cout << edge_info << std::endl;
+        }
+    }
+    
+    // 记录接近边缘的目标数量
+    edge_target_count = edge_targets;
+    
+    // 智能补偿决策
+    if (!is_first_frame_multi && objects.size() != last_object_count_multi && lost_count_multi < max_lost_frames) {
+        // 计算消失的目标数量
+        int disappeared_count = last_object_count_multi - objects.size();
+        
+        // 优化逻辑：当消失的目标数量 ≤ 边缘目标数量时，停止补偿
+        if (objects.size() < last_object_count_multi && last_edge_target_count > 0 && 
+            disappeared_count <= last_edge_target_count) {
+            // 消失的目标数量不超过边缘目标数量，说明消失的很可能是边缘目标
+            should_compensate = false;
+            std::cout << "目标个数减少(" << objects.size() << " < " << last_object_count_multi 
+                      << ")，消失数量(" << disappeared_count << ") <= 边缘目标数量(" 
+                      << last_edge_target_count << ")，跳过补偿" << std::endl;
+        } else {
+            // 正常补偿
+            should_compensate = true;
+            objects = last_objects_multi;
+            lost_count_multi++;
+            std::cout << "检测补偿(MultiTarget): 使用上一帧结果, 丢失计数: " << lost_count_multi << "/" << max_lost_frames << std::endl;
+        }
+    } else {
+        // 用新结果
+        last_objects_multi = objects;
+        last_centers_multi = current_centers;
+        last_object_count_multi = objects.size();
+        last_edge_target_count = edge_target_count;  // 更新上一帧边缘目标数量
+        lost_count_multi = 0;
+        if (is_first_frame_multi) {
+            is_first_frame_multi = false;
+            std::cout << "第一帧检测完成，后续将启用补偿机制" << std::endl;
+        }
+    }
+    
+    // 关键修复：如果should_compensate为false，则不使用补偿结果
+    if (!should_compensate) {
+        // 边缘目标消失，不使用补偿，直接使用当前检测结果
+        std::cout << "边缘目标消失，不使用补偿，直接显示当前检测结果" << std::endl;
+        // 重置补偿状态
+        lost_count_multi = 0;
+        // 更新last_objects_multi为当前结果，避免后续帧继续补偿
+        last_objects_multi = objects;
+        last_centers_multi = current_centers;
+        last_object_count_multi = objects.size();
+        last_edge_target_count = edge_target_count;  // 更新边缘目标数量
+    }
+
+    // 4. 面积过滤和排序（支持两种排序方法）
+    int width = crop_image.cols, height = crop_image.rows;
+    std::vector<std::pair<int, float>> valid_objects; // <索引, 评分/面积>
+    
+    for (size_t i = 0; i < objects.size(); ++i) {
+        float image_area = width * height;
+        float object_area = objects[i].rect.width * objects[i].rect.height;
+        float area_ratio = object_area / image_area;
+        
+        if (area_ratio > max_person_area_ratio) continue;
+        
+        if (useAreaSort) {
+            // 面积排序：按面积降序
+            valid_objects.push_back({static_cast<int>(i), object_area});
+        } else {
+            // 综合评分排序：距离中心近且面积大的优先
+            float obj_cx = objects[i].rect.x + objects[i].rect.width / 2.0f;
+            float obj_cy = objects[i].rect.y + objects[i].rect.height / 2.0f;
+            float dist2center = (obj_cx - cx) * (obj_cx - cx) + (obj_cy - cy) * (obj_cy - cy);
+            float score = dist2center - object_area * 0.01f;
+            valid_objects.push_back({static_cast<int>(i), score});
+        }
+    }
+    
+    // 根据排序方法选择排序规则
+    if (useAreaSort) {
+        // 按面积降序排序（面积大的优先）
+        std::sort(valid_objects.begin(), valid_objects.end(), 
+                  [](const std::pair<int, float>& a, const std::pair<int, float>& b) {
+                      return a.second > b.second;
+                  });
+    } else {
+        // 按综合评分升序排序（评分越低越好）
+        std::sort(valid_objects.begin(), valid_objects.end(), 
+                  [](const std::pair<int, float>& a, const std::pair<int, float>& b) {
+                      return a.second < b.second;
+                  });
+    }
+    
+    // 选择目标数量：如果topN为-1，则选择所有有效目标
+    int selected_count;
+    if (topN == -1) {
+        selected_count = static_cast<int>(valid_objects.size());
+    } else {
+        selected_count = std::min(topN, static_cast<int>(valid_objects.size()));
+    }
+    
+    std::vector<int> selected_indices;
+    for (int i = 0; i < selected_count; ++i) {
+        selected_indices.push_back(valid_objects[i].first);
+    }
+    
+    std::string selection_info = (topN == -1) ? "全部" : std::to_string(selected_count);
+    std::string sort_method_info = useAreaSort ? "面积排序" : "综合评分排序";
+    std::cout << "检测到 " << objects.size() << " 个目标，有效目标 " << valid_objects.size() 
+              << " 个，选择 " << selection_info << " 个目标，排序方法: " << sort_method_info << std::endl;
+    
+    // 检查selectedTarget是否超出范围
+    if (selectedTarget >= 0 && selectedTarget >= selected_count) {
+        std::cout << "警告: selectedTarget (" << selectedTarget << ") 超出目标数量范围 (0-" << (selected_count-1) << ")，将不进行姿态检测" << std::endl;
+    }
+
+    // 4. 对选中的目标进行姿态估计（根据selectedTarget参数决定）
+    std::vector<std::vector<keypoint>> all_points;
+    std::vector<Object> selected_objects;
+    std::vector<bool> pose_detected; // 标记哪些目标进行了姿态检测
+    
+    for (size_t i = 0; i < selected_indices.size(); ++i) {
+        int idx = selected_indices[i];
+        const Object& obj = objects[idx];
+        selected_objects.push_back(obj);
+        bool should_detect_pose = (selectedTarget == -1) || (static_cast<int>(i) == selectedTarget);
+        std::vector<keypoint> points;
+        if (should_detect_pose) {
+            pose_api.detect_pose(crop_image, obj, points);
+        }
+        all_points.push_back(points);
+        pose_detected.push_back(should_detect_pose);
+        
+        // 找到对应的valid_objects索引
+        int valid_idx = -1;
+        for (size_t v = 0; v < valid_objects.size(); ++v) {
+            if (valid_objects[v].first == idx) {
+                valid_idx = v;
+                break;
+            }
+        }
+        
+        float object_area = obj.rect.width * obj.rect.height;
+        std::string pose_status = should_detect_pose ? "已检测" : "未检测";
+        std::string sort_value_name = useAreaSort ? "面积" : "综合评分";
+        std::cout << "目标 " << idx << " " << sort_value_name << ": " << valid_objects[valid_idx].second 
+                  << " 面积: " << object_area 
+                  << " 关键点数量: " << points.size() 
+                  << " 姿态检测: " << pose_status << std::endl;
+    }
+
+    // 5. 可视化前，将所有坐标映射回原图
+    if (did_crop) {
+        // 映射selected_objects的坐标
+        for (auto& obj : selected_objects) {
+            obj.rect.x += crop_x;
+            obj.rect.y += crop_y;
+        }
+        // 映射关键点坐标
+        for (auto& points : all_points) {
+            for (auto& kp : points) {
+                kp.x += crop_x;
+                kp.y += crop_y;
+            }
+        }
+    }
+
+    // 6. 在原图上绘制
+    const int num_joints = 18;
+    int skele_index[][2] = {
+        {0, 1}, {0, 2}, {1, 3}, {2, 4}, {0, 5}, {0, 6}, {5, 6}, {5, 7}, {7, 9},
+        {6, 8}, {8, 10}, {11, 12}, {5, 11}, {11, 13}, {13, 15}, {6, 12}, {12, 14}, {14, 16}
+    };
+    int color_index[][3] = {
+        {255, 0, 0}, {0, 0, 255}, {255, 0, 0}, {0, 0, 255}, {255, 0, 0}, {0, 0, 255},
+        {0, 255, 0}, {255, 0, 0}, {255, 0, 0}, {0, 0, 255}, {0, 0, 255}, {0, 255, 0},
+        {255, 0, 0}, {255, 0, 0}, {255, 0, 0}, {0, 0, 255}, {0, 0, 255}, {0, 0, 255}
+    };
+    
+    // 为每个目标分配不同的颜色
+    cv::Scalar target_colors[] = {
+        cv::Scalar(0, 255, 0),   // 绿色
+        cv::Scalar(255, 0, 0),   // 蓝色
+        cv::Scalar(0, 0, 255),   // 红色
+        cv::Scalar(255, 255, 0), // 青色
+        cv::Scalar(255, 0, 255), // 紫色
+        cv::Scalar(0, 255, 255), // 黄色
+        cv::Scalar(128, 0, 128), // 深紫色
+        cv::Scalar(0, 128, 128), // 深青色
+        cv::Scalar(128, 128, 0), // 橄榄色
+        cv::Scalar(255, 128, 0)  // 橙色
+    };
+    for (size_t target_idx = 0; target_idx < selected_objects.size(); ++target_idx) {
+        const Object& obj = selected_objects[target_idx];
+        const std::vector<keypoint>& points = all_points[target_idx];
+        bool pose_detected_for_this_target = pose_detected[target_idx];
+        
+        // 画检测框
+        cv::Scalar box_color = target_colors[target_idx % 10];
+        cv::rectangle(draw_image, obj.rect, box_color, 2);
+        
+        // 在检测框上添加目标标签
+        std::string target_text = "TARGET " + std::to_string(target_idx + 1);
+        if (!pose_detected_for_this_target) {
+            target_text += " (NO POSE)";
+        }
+        int baseLine = 0;
+        cv::Size label_size = cv::getTextSize(target_text, cv::FONT_HERSHEY_SIMPLEX, 0.8, 2, &baseLine);
+        
+        int x = obj.rect.x;
+        int y = obj.rect.y - label_size.height - baseLine;
+        if (y < 0) y = 0;
+        if (x + label_size.width > image.cols) x = image.cols - label_size.width;
+        
+        // 绘制标签背景
+        cv::rectangle(draw_image, cv::Rect(cv::Point(x, y), cv::Size(label_size.width, label_size.height + baseLine)), box_color, -1);
+        
+        // 绘制标签文字
+        cv::putText(draw_image, target_text, cv::Point(x, y + label_size.height), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0,0,0), 2);
+        
+        // 只对进行了姿态检测的目标绘制骨架线和关键点
+        if (pose_detected_for_this_target) {
+            // 画骨架线
+            for (int j = 0; j < num_joints; j++) {
+                int idx1 = skele_index[j][0];
+                int idx2 = skele_index[j][1];
+                if (idx1 < points.size() && idx2 < points.size() && 
+                    points[idx1].score > keypointScoreThresh && points[idx2].score > keypointScoreThresh) {
+                    cv::line(draw_image,
+                             cv::Point(int(points[idx1].x+0.5f), int(points[idx1].y+0.5f)),
+                             cv::Point(int(points[idx2].x+0.5f), int(points[idx2].y+0.5f)),
+                             box_color, 2);
+                }
+            }
+            
+            // 画关键点
+            for (int j = 0; j < points.size() && j < num_joints; j++) {
+                if (points[j].score > keypointScoreThresh) {
+                    cv::Point pt(int(points[j].x+0.5f), int(points[j].y+0.5f));
+                    cv::circle(draw_image, pt, 3, cv::Scalar(100,255,150), -1);
+                    cv::putText(draw_image, std::to_string(j), pt + cv::Point(5, -5), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0,0,255), 1);
+                }
+            }
+        }
+        
+        // 显示目标信息
+        float object_area = obj.rect.width * obj.rect.height;
+        std::string pose_status = pose_detected_for_this_target ? "is detected " : "not detected";
+        std::string sort_value_name = useAreaSort ? "Area" : "Score";
+        std::string info_text = "Target " + std::to_string(target_idx + 1) + " - " + sort_value_name + ": " + 
+                               std::to_string(int(valid_objects[target_idx].second)) + 
+                               " - Area: " + std::to_string(int(object_area)) + 
+                               " - Points: " + std::to_string(points.size()) +
+                               " - Pose: " + pose_status;
+        cv::putText(draw_image, info_text, cv::Point(30, 50 + target_idx * 30), 
+                    cv::FONT_HERSHEY_SIMPLEX, 0.6, box_color, 2);
+    }
+    
+    // 显示总体信息
+    std::string selected_target_info = (selectedTarget == -1) ? "ALL" : std::to_string(selectedTarget);
+    std::string sort_method = useAreaSort ? "Area Sort" : "Score Sort";
+    std::string total_info = "Total Objects: " + std::to_string(objects.size()) + 
+                            " | Valid: " + std::to_string(valid_objects.size()) + 
+                            " | Selected: " + std::to_string(selected_count) + 
+                            " | TopN: " + std::to_string(topN) +
+                            " | Sort: " + sort_method +
+                            " | Pose Target: " + selected_target_info;
+    cv::putText(draw_image, total_info, cv::Point(30, 30), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255,255,255), 2);
+    
+    // 显示补偿状态
+    if (lost_count_multi > 0) {
+        std::string compensation_info = "Compensation Active: " + std::to_string(lost_count_multi) + "/" + std::to_string(max_lost_frames);
+        cv::putText(draw_image, compensation_info, cv::Point(30, image.rows - 60), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,255,255), 2);
+    }
+    
+    // 显示边缘检测信息
+    if (edge_targets > 0) {
+        std::string edge_info = "Edge Detection: " + std::to_string(edge_targets) + " targets near edge";
+        cv::putText(draw_image, edge_info, cv::Point(30, image.rows - 90), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(255,255,0), 2);
+    }
+    
+    // 显示智能补偿状态
+    if (!should_compensate && last_edge_target_count > 0) {
+        int disappeared_count = last_object_count_multi - objects.size();
+        std::string smart_compensation_info = "Smart Compensation: Skipped (Disappeared: " + std::to_string(disappeared_count) + 
+                                             " <= Edge: " + std::to_string(last_edge_target_count) + ")";
+        cv::putText(draw_image, smart_compensation_info, cv::Point(30, image.rows - 120), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,255,0), 2);
+    }
+    
+    // 显示selectedTarget超出范围的警告
+    if (selectedTarget >= 0 && selectedTarget >= selected_count) {
+        std::string warning_text = "WARNING: selectedTarget (" + std::to_string(selectedTarget) + 
+                                 ") exceeds target count (" + std::to_string(selected_count) + ")";
+        cv::putText(draw_image, warning_text, cv::Point(30, image.rows - 30), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,0,255), 2);
+    }
+    
+    // === 新增：统一映射回原图坐标 ===
+    if (did_crop) {
+        for (auto& obj : selected_objects) {
+            obj.rect.x += crop_x;
+            obj.rect.y += crop_y;
+        }
+        for (auto& points : all_points) {
+            for (auto& kp : points) {
+                kp.x += crop_x;
+                kp.y += crop_y;
+            }
+        }
+    }
+    
+    return draw_image;
 }
 
 int main(int argc, char **argv)
@@ -2024,11 +2766,10 @@ int main(int argc, char **argv)
                 break;
             }
            
+            cv::Mat frame;
             while (cap.read(frame)) {
-
-                cv::Mat frame;
-                int topN = 2; // 默认检测前2个目标
-                int selectedTarget = 1; // 默认对所有目标进行姿态检测，-1表示全部
+                int topN = 1; // 默认检测前2个目标
+                int selectedTarget = 0; // 默认对所有目标进行姿态检测，-1表示全部
                 bool useAreaSort = false; // 默认使用综合评分排序，true为面积排序
                 // 调用多目标演示函数
                 float cx = width/2.0f;
@@ -2043,8 +2784,205 @@ int main(int argc, char **argv)
             cv::destroyAllWindows();
             break;
         }
+        case 8:
+        {
+            if (argc != 4) {
+                fprintf(stderr, "For multi-target demo (no delay), mode=8, need 4 parameters: %s 8 input_video.mp4 output_video.mp4\n", argv[0]);
+                return -1;
+            }
+            const char* video_path = argv[2];      // 输入视频路径
+            const char* out_video = argv[3];       // 输出视频路径
+
+            cv::VideoCapture cap(video_path);
+            if (!cap.isOpened()) {
+                std::cerr << "无法打开视频文件: " << video_path << std::endl;
+                break;
+            }
+            int width = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_WIDTH));
+            int height = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_HEIGHT));
+            int fps = static_cast<int>(cap.get(cv::CAP_PROP_FPS));
+            if (fps <= 0) fps = 25; // 默认帧率
+            cv::VideoWriter writer(out_video, cv::VideoWriter::fourcc('M','J','P','G'), fps, cv::Size(width, height));
+            if (!writer.isOpened()) {
+                std::cerr << "无法打开输出视频文件: " << out_video << std::endl;
+                break;
+            }
+           
+            cv::Mat frame;
+            while (cap.read(frame)) {
+                int topN = 1; // 默认检测前2个目标
+                int selectedTarget = 0; // 默认对所有目标进行姿态检测，-1表示全部
+                bool useAreaSort = false; // 默认使用综合评分排序，true为面积排序
+                // 调用避免延时的多目标演示函数
+                float cx = width/2.0f;
+                float cy = height/2.0f;
+                cv::Mat result = multi_target_demo_no_delay(pose_api, frame, 0.35f, 0.35f, topN, selectedTarget, useAreaSort, cx, cy);
+                writer.write(result);
+                cv::imshow("Multi-Target Result (No Delay)", result);
+                if (cv::waitKey(2) == 27) break; // 按ESC退出
+            }
+            cap.release();
+            writer.release();
+            cv::destroyAllWindows();
+            break;
+        }
+                case 9:
+        {
+            if (argc != 4) {
+                fprintf(stderr, "For multi-target demo (with motion detection), mode=9, need 4 parameters: %s 9 input_video.mp4 output_video.mp4\n", argv[0]);
+                return -1;
+            }
+            const char* video_path = argv[2];      // 输入视频路径
+            const char* out_video = argv[3];       // 输出视频路径
+
+            cv::VideoCapture cap(video_path);
+            if (!cap.isOpened()) {
+                std::cerr << "无法打开视频文件: " << video_path << std::endl;
+                break;
+            }
+            int width = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_WIDTH));
+            int height = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_HEIGHT));
+            int fps = static_cast<int>(cap.get(cv::CAP_PROP_FPS));
+            if (fps <= 0) fps = 25; // 默认帧率
+            cv::VideoWriter writer(out_video, cv::VideoWriter::fourcc('M','J','P','G'), fps, cv::Size(width, height));
+            if (!writer.isOpened()) {
+                std::cerr << "无法打开输出视频文件: " << out_video << std::endl;
+                break;
+            }
+           
+            cv::Mat frame;
+            while (cap.read(frame)) {
+                cv::Mat cropped_frame = frame.clone();
+                int topN = 1; // 默认检测前1个目标
+                int selectedTarget = 0; // 默认对所有目标进行姿态检测，-1表示全部
+                bool useAreaSort = false; // 默认使用综合评分排序，true为面积排序
+                // 调用带运动检测的多目标演示函数
+                float cx = width/2.0f;
+                float cy = height/2.0f;
+                
+                // 如果进行了裁剪，调整cx和cy
+                if (image_crop_width_ratio < 1.0f || image_crop_height_ratio < 1.0f) {
+                    cx = cropped_frame.cols / 2.0f;
+                    cy = cropped_frame.rows / 2.0f;
+                }
+                
+                cv::Mat result = multi_target_demo_with_motion_detection(pose_api, cropped_frame, 0.35f, 0.35f, topN, selectedTarget, useAreaSort, cx, cy);
+                writer.write(result);
+                cv::imshow("Multi-Target Result (Motion Detection)", result);
+                if (cv::waitKey(2) == 27) break; // 按ESC退出
+            }
+            cap.release();
+            writer.release();
+            cv::destroyAllWindows();
+            break;
+        }
+        case 10:
+        {
+            if (argc != 3) {
+                fprintf(stderr, "For smart input demo (with motion detection), mode=10, need 3 parameters: %s 10 input_path\n", argv[0]);
+                fprintf(stderr, "input_path can be:\n");
+                fprintf(stderr, "  - Camera ID (e.g., 0, 1, 2...)\n");
+                fprintf(stderr, "  - Video file path (e.g., video.mp4, video.avi...)\n");
+                return -1;
+            }
+            const char* input_path = argv[2];
+            
+            // 智能判定输入类型
+            bool is_camera = false;
+            int camera_id = -1;
+            
+            // 尝试解析为摄像头ID
+            if (strlen(input_path) == 1 && input_path[0] >= '0' && input_path[0] <= '9') {
+                camera_id = input_path[0] - '0';
+                is_camera = true;
+            } else if (strlen(input_path) == 2 && input_path[0] >= '0' && input_path[0] <= '9' && 
+                       input_path[1] >= '0' && input_path[1] <= '9') {
+                camera_id = (input_path[0] - '0') * 10 + (input_path[1] - '0');
+                is_camera = true;
+            }
+            
+            cv::VideoCapture cap;
+            if (is_camera) {
+                // 打开摄像头
+                cap.open(camera_id);
+                if (!cap.isOpened()) {
+                    std::cerr << "无法打开摄像头 ID: " << camera_id << std::endl;
+                    break;
+                }
+                
+                // 设置摄像头参数
+                cap.set(cv::CAP_PROP_FRAME_WIDTH, 1280);
+                cap.set(cv::CAP_PROP_FRAME_HEIGHT, 720);
+                cap.set(cv::CAP_PROP_FPS, 30);
+                
+                std::cout << "检测到摄像头输入，ID: " << camera_id << std::endl;
+            } else {
+                // 打开视频文件
+                cap.open(input_path);
+                if (!cap.isOpened()) {
+                    std::cerr << "无法打开视频文件: " << input_path << std::endl;
+                    break;
+                }
+                
+                std::cout << "检测到视频文件输入: " << input_path << std::endl;
+            }
+            
+            int width = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_WIDTH));
+            int height = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_HEIGHT));
+            int fps = static_cast<int>(cap.get(cv::CAP_PROP_FPS));
+            if (fps <= 0) fps = 25; // 默认帧率
+            
+            std::cout << "输入源分辨率: " << width << "x" << height << ", 帧率: " << fps << std::endl;
+            
+            cv::Mat frame;
+            while (cap.read(frame)) {
+                
+                int topN = is_camera ? 2 : 1; // 摄像头检测前2个目标，视频检测前1个目标
+                int selectedTarget = -1; // 对所有目标进行姿态检测
+                bool useAreaSort = false; // 默认使用综合评分排序，true为面积排序
+                
+                // 测试图像裁剪功能
+                // 临时设置裁剪参数进行测试
+                static bool crop_test_initialized = false;
+                if (!crop_test_initialized) {
+                    // 设置裁剪参数：宽度90%，高度90%（更保守的裁剪）
+                    image_crop_width_ratio = 1.0f;
+                    image_crop_height_ratio = 1.0f;
+                    crop_test_initialized = true;
+                    std::cout << "测试图像裁剪功能: 宽度裁剪比例=" << image_crop_width_ratio 
+                              << ", 高度裁剪比例=" << image_crop_height_ratio << std::endl;
+                }
+                
+                // 调用带运动检测的多目标演示函数
+                float cx = width/2.0f;
+                float cy = height/2.0f;
+                cv::Mat result = multi_target_demo_with_motion_detection(pose_api, frame, 0.35f, 0.35f, topN, selectedTarget, useAreaSort, cx, cy);
+                
+                std::string window_title = is_camera ? "Camera - Multi-Target (Motion Detection)" : "Video - Multi-Target (Motion Detection)";
+                cv::imshow(window_title, result);
+                char key = cv::waitKey(is_camera ? 1 : 2);
+                if (key == 27) break; // 按ESC退出
+                else if (key == 'q' || key == 'Q') break; // 按Q退出
+            }
+            cap.release();
+            cv::destroyAllWindows();
+            break;
+        }
         default:
-            fprintf(stderr, "usage: %s [mode] [path]. \n For webcam mode=0, path is cam id; \n For image demo, mode=1, path=xxx/xxx/*.jpg;\n", argv[0]);
+            fprintf(stderr, "usage: %s [mode] [path]. \n", argv[0]);
+            fprintf(stderr, "Available modes:\n");
+            fprintf(stderr, "  0: webcam mode, path is cam id\n");
+            fprintf(stderr, "  1: image demo, path=xxx/xxx/*.jpg\n");
+            fprintf(stderr, "  2: video demo, path=input_video.mp4 output_video.mp4\n");
+            fprintf(stderr, "  3: video demo (main target), path=input_video.mp4 output_video.mp4\n");
+            fprintf(stderr, "  4: video demo (all targets), path=input_video.mp4 output_video.mp4\n");
+            fprintf(stderr, "  5: video demo (main target with fixed point), path=input_video.mp4 output_video.mp4\n");
+            fprintf(stderr, "  6: video demo (track demo), path=input_video.mp4 output_video.mp4\n");
+            fprintf(stderr, "  7: video demo (multi-target no delay), path=input_video.mp4 output_video.mp4\n");
+            fprintf(stderr, "  8: video demo (multi-target), path=input_video.mp4 output_video.mp4\n");
+            fprintf(stderr, "  9: video demo (multi-target with motion detection), path=input_video.mp4 output_video.mp4\n");
+            fprintf(stderr, "  10: smart input demo (multi-target with motion detection), path=input_path\n");
+            fprintf(stderr, "      input_path can be camera ID (0,1,2...) or video file path\n");
             break;
     }
     return 0;

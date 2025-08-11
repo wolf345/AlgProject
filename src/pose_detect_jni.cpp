@@ -29,6 +29,21 @@ static int multi_target_rotation = 1; // 默认旋转90° (0=0°, 1=90°, 2=180�
 static bool is_first_frame_multi = true; // 标记多目标检测是否是第一帧
 static bool is_first_frame_main_fixed = true; // 标记主目标检测是否是第一帧
 
+// 运动检测相关全局变量
+static std::vector<cv::Point2f> last_centers_multi; // 保存上一帧目标中心点
+
+// 边缘检测相关全局变量
+static float edge_threshold = 0.05f;       // 边缘阈值，距离边缘5%以内
+static int edge_target_count = 0;          // 记录接近边缘的目标数量
+static int last_edge_target_count = 0;     // 记录上一帧接近边缘的目标数量
+
+// 图像裁剪相关全局变量
+static float image_crop_width_ratio = 1.0f;   // 图像宽度裁剪比例，默认1.0（不裁剪）
+static float image_crop_height_ratio = 1.0f;  // 图像高度裁剪比例，默认1.0（不裁剪）
+
+// 16:9处理方式全局变量
+static bool use_crop_for_16_9 = false;         // true=裁切为9:9，false=补padding为9:9
+
 extern "C" {
 
 JNIEXPORT jlong JNICALL
@@ -172,6 +187,46 @@ Java_com_example_posedetect_PoseDetectAPI_nativeSetMultiTargetRotation(JNIEnv*, 
     }
 }
 
+// 设置边缘检测阈值
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetEdgeThreshold(JNIEnv*, jobject, jfloat value) {
+    if (value > 0.0f && value < 1.0f) {
+        edge_threshold = value;
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置边缘检测阈值: %.2f (距离边缘%.1f%%以内)", edge_threshold, edge_threshold * 100);
+    } else {
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "非法边缘检测阈值: %.2f，有效范围: 0.0-1.0，未生效", value);
+    }
+}
+
+// 设置图像宽度裁剪比例
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetImageCropWidthRatio(JNIEnv*, jobject, jfloat value) {
+    if (value > 0.0f && value <= 1.0f) {
+        image_crop_width_ratio = value;
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置图像宽度裁剪比例: %.2f (%.1f%%)", image_crop_width_ratio, image_crop_width_ratio * 100);
+    } else {
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "非法图像宽度裁剪比例: %.2f，有效范围: 0.0-1.0，未生效", value);
+    }
+}
+
+// 设置图像高度裁剪比例
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetImageCropHeightRatio(JNIEnv*, jobject, jfloat value) {
+    if (value > 0.0f && value <= 1.0f) {
+        image_crop_height_ratio = value;
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置图像高度裁剪比例: %.2f (%.1f%%)", image_crop_height_ratio, image_crop_height_ratio * 100);
+    } else {
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "非法图像高度裁剪比例: %.2f，有效范围: 0.0-1.0，未生效", value);
+    }
+}
+
+// 设置16:9图像处理方式
+JNIEXPORT void JNICALL
+Java_com_example_posedetect_PoseDetectAPI_nativeSetUseCropFor16_9(JNIEnv*, jobject, jboolean useCrop) {
+    use_crop_for_16_9 = useCrop;
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "设置16:9图像处理方式: %s", use_crop_for_16_9 ? "裁切为9:9" : "补padding为9:9");
+}
+
 // 新增接口：只返回最中心且最大的目标，使用标志点作为角度计算固定点
 JNIEXPORT jobjectArray JNICALL
 Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithFixedPoint(JNIEnv* env, jobject, jlong ptr,
@@ -301,7 +356,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
      // 姿态估计过程中，部分帧可能因关键点置信度低或检测失败导致角度计算结果为NaN（无效值）。
      // 为保证输出角度的连续性与稳定性，采用角度补偿机制：
      // 1. 若当前帧角度为NaN，且存在上一帧有效角度，且NaN连续帧数未超过阈值，则用上一帧角度补偿当前帧。
-     // 2. 若当前帧角度有效，则更新保存为“上一帧角度”，并重置NaN计数器。
+     // 2. 若当前帧角度有效，则更新保存为"上一帧角度"，并重置NaN计数器。
      // 3. 若NaN连续帧数超过阈值，则不再补偿，输出NaN，直到下次获得有效角度。
      // 这样可有效减少因偶发检测失败导致的角度突变或丢失，提高姿态输出的鲁棒性。
      */
@@ -434,10 +489,10 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MainTargetWithF
         } else if (has_last_valid_results_fixed) {
             // 使用上一帧结果
             __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "使用上一帧的关键点、object和重心");
-            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "last_valid_points_fixed: %d", last_valid_points_fixed.size());
-            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "last_valid_obj_fixed: %d", last_valid_obj_fixed.rect.x);
-            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "last_valid_trunk_gravity_fixed: %d", last_valid_trunk_gravity_fixed.x);
-            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "last_valid_head_gravity_fixed: %d", last_valid_head_gravity_fixed.x);
+                         __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "last_valid_points_fixed: %zu", last_valid_points_fixed.size());
+             __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "last_valid_obj_fixed: %.1f", last_valid_obj_fixed.rect.x);
+             __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "last_valid_trunk_gravity_fixed: %.1f", last_valid_trunk_gravity_fixed.x);
+             __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "last_valid_head_gravity_fixed: %.1f", last_valid_head_gravity_fixed.x);
             // 记录纠正前的坐标
             cv::Point2f original_trunk = trunk_gravity;
             cv::Point2f original_head = head_gravity;
@@ -792,8 +847,8 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
                            api, nv21, width, height);
         return nullptr;
     }
-   // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_det_thresh: %f", multi_target_det_thresh);
-    //__android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_keypoint_score_thresh: %f", multi_target_keypoint_score_thresh);
+    // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_det_thresh: %f", multi_target_det_thresh);
+    // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_keypoint_score_thresh: %f", multi_target_keypoint_score_thresh);
     // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_top_n: %d", multi_target_top_n);
     // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_selected_target: %d", multi_target_selected_target);
     // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_use_area_sort: %d", multi_target_use_area_sort);
@@ -822,9 +877,11 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
     cv::Mat img3;
     //img3 = nv21_mat.clone();
     cv::cvtColor(nv21_mat, img3, cv::COLOR_YUV2BGR_NV21);
+    //cv::imwrite("/data/data/com.lp.smsrecord/img3.jpg", img3);
     //__android_log_print(ANDROID_LOG_INFO, "PoseDetect", "333333");
     // 根据旋转参数进行旋转
     cv::Mat bgr_rotated;
+    
     switch (multi_target_rotation) {
         case 0: // 0° - 不旋转
             bgr_rotated = img3.clone();
@@ -843,38 +900,214 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
             cv::rotate(img3, bgr_rotated, cv::ROTATE_90_CLOCKWISE);
             break;
     }
+    
     __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "图像旋转: %d (0=0°, 1=90°, 2=180°, 3=270°)", multi_target_rotation);
     env->ReleaseByteArrayElements(nv21, nv21_ptr, 0);
-    //__android_log_print(ANDROID_LOG_INFO, "PoseDetect", "555555");
-    //cv::imwrite("/data/data/com.lp.smsrecord/bgr_rotated.jpg", bgr_rotated);
-    //bgr_rotated = cv::Mat::zeros(height, width, CV_8UC3);
-    //bgr_rotated = cv::imread("/data/data/com.lp.smsrecord/person3.jpg",cv::IMREAD_COLOR);
+
+    //bgr_rotated = cv::imread("/data/data/com.lp.smsrecord/person3.jpg");
+    // 1. 智能图像裁剪
+    int crop_x = 0, crop_y = 0;
+    int crop_width = 0, crop_height = 0;
+    int original_width = bgr_rotated.cols;
+    int original_height = bgr_rotated.rows;
+    bool did_crop = false;
+    bool is_auto_crop_16_9 = false; // 标记是否进行了16:9自动裁剪
+    cv::Mat crop_image = bgr_rotated.clone(); // 默认全图
+
+    // 检查是否为精确的16:9宽高比，如果是则根据设置进行处理
+    bool is_exact_16_9 = (original_width * 9 == original_height * 16);
     
-    // 2. 检测
+    if (is_exact_16_9) { // 精确的16:9比例判断
+        if (use_crop_for_16_9) {
+            // 裁剪为9:9（正方形）
+            int square_size = std::min(original_width, original_height);
+            crop_width = square_size;
+            crop_height = square_size;
+            crop_x = (original_width - crop_width) / 2;
+            crop_y = (original_height - crop_height) / 2;
+            cv::Rect crop_rect(crop_x, crop_y, crop_width, crop_height);
+            crop_image = bgr_rotated(crop_rect).clone();
+            did_crop = true;
+            is_auto_crop_16_9 = true;
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "检测到精确16:9图像，裁剪为9:9: %dx%d -> %dx%d, 偏移(%d,%d)", 
+                               original_width, original_height, crop_width, crop_height, crop_x, crop_y);
+        } else {
+            // 补padding为9:9（正方形）
+            int square_size = std::max(original_width, original_height);
+            crop_width = square_size;
+            crop_height = square_size;
+            int padding_x = (square_size - original_width) / 2;
+            int padding_y = (square_size - original_height) / 2;
+            
+            // 创建正方形画布并居中放置原图
+            crop_image = cv::Mat::zeros(square_size, square_size, bgr_rotated.type());
+            cv::Rect roi(padding_x, padding_y, original_width, original_height);
+            bgr_rotated.copyTo(crop_image(roi));
+            
+            // padding模式下，crop_x和crop_y表示需要减去的偏移（负值）
+            crop_x = -padding_x;  // 负值表示需要减去
+            crop_y = -padding_y;
+            did_crop = true; // 需要坐标转换
+            is_auto_crop_16_9 = true;
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "检测到精确16:9图像，补padding为9:9: %dx%d -> %dx%d, padding偏移(%d,%d)", 
+                               original_width, original_height, crop_width, crop_height, padding_x, padding_y);
+        }
+    } else if (image_crop_width_ratio < 1.0f || image_crop_height_ratio < 1.0f) {
+        // 手动设置的裁剪比例
+        crop_width = static_cast<int>(original_width * image_crop_width_ratio);
+        crop_height = static_cast<int>(original_height * image_crop_height_ratio);
+        crop_x = (original_width - crop_width) / 2;
+        crop_y = (original_height - crop_height) / 2;
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "手动裁剪: 原始尺寸 %dx%d -> 裁剪后 %dx%d, 偏移(%d,%d)", 
+                           original_width, original_height, crop_width, crop_height, crop_x, crop_y);
+        cv::Rect crop_rect(crop_x, crop_y, crop_width, crop_height);
+        crop_image = bgr_rotated(crop_rect).clone();
+        did_crop = true;
+    }
+    //cv::imwrite("/data/data/com.lp.smsrecord/crop_image.jpg", crop_image);
+
+    // 2. 智能检测（带备用检测机制）
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "开始检测，图像尺寸: %dx%d, 检测阈值: %f", crop_image.cols, crop_image.rows, multi_target_det_thresh);
+    
+    // 检查图像是否为空或尺寸过小
+    if (crop_image.empty()) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "错误：裁剪后的图像为空！");
+        return nullptr;
+    }
+    
+    if (crop_image.cols < 64 || crop_image.rows < 64) {
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetect", "警告：裁剪后的图像尺寸过小: %dx%d", crop_image.cols, crop_image.rows);
+    }
+    
     std::vector<Object> objects;
+    bool used_fallback = false; // 标记是否使用了备用检测
+    
     try {
-        api->detect(bgr_rotated, objects, multi_target_det_thresh);
-        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "检测到 %zu 个目标", objects.size());
+        // 第一次检测：使用裁剪后的图像
+        api->detect(crop_image, objects, multi_target_det_thresh);
+        // for(auto obj:objects)
+        // {
+        //     cv::rectangle(crop_image, obj.rect, cv::Scalar(0, 0, 255), 2);
+        //     __android_log_print(ANDROID_LOG_DEBUG, "PoseDetectAPI", "obj.rect.x: %f", obj.rect.x);
+        //     __android_log_print(ANDROID_LOG_DEBUG, "PoseDetectAPI", "obj.rect.y: %f", obj.rect.y);
+        //     __android_log_print(ANDROID_LOG_DEBUG, "PoseDetectAPI", "obj.rect.width: %f", obj.rect.width);
+        //     __android_log_print(ANDROID_LOG_DEBUG, "PoseDetectAPI", "obj.rect.height: %f", obj.rect.height);
+        //     __android_log_print(ANDROID_LOG_DEBUG, "PoseDetectAPI", "obj.label: %d", obj.label);
+        //     __android_log_print(ANDROID_LOG_DEBUG, "PoseDetectAPI", "obj.prob: %f", obj.prob);
+        // }
+        
+        // cv::imwrite("/data/data/com.lp.smsrecord/bbgr.jpg", crop_image);
+
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "首次检测完成，检测到 %zu 个目标", objects.size());
+        
+        // 如果是16:9自动裁剪（非padding）且未检测到目标，则使用原图进行备用检测
+        if (is_auto_crop_16_9 && use_crop_for_16_9 && objects.empty()) {
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "16:9裁剪图像未检测到目标，使用原图进行备用检测");
+            
+            // 重置裁剪参数
+            crop_x = crop_y = 0;
+            crop_width = original_width;
+            crop_height = original_height;
+            crop_image = bgr_rotated.clone();
+            did_crop = false;
+            used_fallback = true;
+            
+            // 使用原图进行检测
+            api->detect(crop_image, objects, multi_target_det_thresh);
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "备用检测完成，检测到 %zu 个目标", objects.size());
+        }
+        
+        // 输出最终检测到的目标信息
+        if (used_fallback) {
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "最终使用备用检测结果，目标数量: %zu", objects.size());
+        }
+        
+        for (size_t i = 0; i < objects.size(); ++i) {
+            const auto& obj = objects[i];
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "检测目标 %zu: 位置(%.1f,%.1f) 尺寸(%.1fx%.1f) 置信度=%.4f", 
+                               i, obj.rect.x, obj.rect.y, obj.rect.width, obj.rect.height, obj.prob);
+                               
+            // 检查数值异常
+            if (obj.rect.width > 10000 || obj.rect.height > 10000 || obj.rect.width <= 0 || obj.rect.height <= 0) {
+                                 __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "❌ 检测目标 %zu 尺寸异常！宽度=%.1f 高度=%.1f", 
+                                    i, obj.rect.width, obj.rect.height);
+            }
+            if (obj.rect.x < -1000 || obj.rect.y < -1000 || obj.rect.x > 10000 || obj.rect.y > 10000) {
+                                 __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "❌ 检测目标 %zu 位置异常！x=%.1f y=%.1f", 
+                                    i, obj.rect.x, obj.rect.y);
+            }
+        }
     } catch (const std::exception& e) {
         __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "检测过程中发生异常: %s", e.what());
         return nullptr;
     }
     
-    // 3. 检测补偿机制
+    // 3. 运动检测和智能补偿机制
     static std::vector<Object> last_objects_multi;
     static int lost_count_multi = 0;
     static int last_object_count_multi = 0;
     
-    // 检测后补偿 - 基于objects数量变化，第一帧不进行补偿
+    // 计算当前帧目标中心点（裁剪坐标）
+    std::vector<cv::Point2f> current_centers;
+    for (const auto& obj : objects) {
+        cv::Point2f center(obj.rect.x + obj.rect.width / 2.0f, 
+                          obj.rect.y + obj.rect.height / 2.0f);
+        current_centers.push_back(center);
+    }
+    
+    // 边缘检测
+    int edge_targets = 0;
+    for (size_t i = 0; i < objects.size(); ++i) {
+        const cv::Rect& rect = objects[i].rect;
+        
+        // 计算框边缘到图像边缘的距离
+        float left_distance = (float)rect.x / crop_image.cols;                    // 左边缘到左边界
+        float right_distance = (float)(crop_image.cols - rect.x - rect.width) / crop_image.cols;  // 右边缘到右边界
+        float top_distance = (float)rect.y / crop_image.rows;                     // 上边缘到上边界
+        float bottom_distance = (float)(crop_image.rows - rect.y - rect.height) / crop_image.rows; // 下边缘到下边界
+        
+        // 只检查左右边缘，不包括上下边缘
+        bool near_left = left_distance < edge_threshold;
+        bool near_right = right_distance < edge_threshold;
+        
+        bool near_edge = near_left || near_right;
+        
+        if (near_edge) {
+            edge_targets++;
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "目标 %zu 接近左右边缘 (左:%.2f 右:%.2f)", 
+                               i, left_distance, right_distance);
+        }
+    }
+    
+    // 记录接近边缘的目标数量
+    edge_target_count = edge_targets;
+    
+    // 智能补偿决策
+    bool should_compensate = true;
     if (!is_first_frame_multi && objects.size() != last_object_count_multi && lost_count_multi < max_lost_frames) {
-        // 补偿
-        objects = last_objects_multi;
-        lost_count_multi++;
-        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "检测补偿(MultiTarget): 使用上一帧结果, 丢失计数: %d/%d", lost_count_multi, max_lost_frames);
+        // 计算消失的目标数量
+        int disappeared_count = last_object_count_multi - objects.size();
+        
+        // 优化逻辑：当消失的目标数量 ≤ 边缘目标数量时，停止补偿
+        if (objects.size() < last_object_count_multi && last_edge_target_count > 0 && 
+            disappeared_count <= last_edge_target_count) {
+            // 消失的目标数量不超过边缘目标数量，说明消失的很可能是边缘目标
+            should_compensate = false;
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "目标个数减少(%zu < %d)，消失数量(%d) <= 边缘目标数量(%d)，跳过补偿", 
+                               objects.size(), last_object_count_multi, disappeared_count, last_edge_target_count);
+        } else {
+            // 正常补偿
+            should_compensate = true;
+            objects = last_objects_multi;
+            lost_count_multi++;
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "检测补偿(MultiTarget): 使用上一帧结果, 丢失计数: %d/%d", lost_count_multi, max_lost_frames);
+        }
     } else {
         // 用新结果
         last_objects_multi = objects;
+        last_centers_multi = current_centers;  // 保存当前帧目标中心点
         last_object_count_multi = objects.size();
+        last_edge_target_count = edge_target_count;  // 更新上一帧边缘目标数量
         lost_count_multi = 0;
         if (is_first_frame_multi) {
             is_first_frame_multi = false;
@@ -882,9 +1115,22 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
         }
     }
     
+    // 关键修复：如果should_compensate为false，则不使用补偿结果
+    if (!should_compensate) {
+        // 边缘目标消失，不使用补偿，直接使用当前检测结果
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "边缘目标消失，不使用补偿，直接显示当前检测结果");
+        // 重置补偿状态
+        lost_count_multi = 0;
+        // 更新last_objects_multi为当前结果，避免后续帧继续补偿
+        last_objects_multi = objects;
+        last_centers_multi = current_centers;  // 更新中心点
+        last_object_count_multi = objects.size();
+        last_edge_target_count = edge_target_count;  // 更新边缘目标数量
+    }
+    
     // 4. 面积过滤和排序（支持两种排序方法）
-    int new_width = bgr_rotated.cols;
-    int new_height = bgr_rotated.rows;
+    int new_width = crop_image.cols;
+    int new_height = crop_image.rows;
     float cx = multi_target_fixed_point_x;
     float cy = multi_target_fixed_point_y;
     std::vector<std::pair<int, float>> valid_objects; // <索引, 评分/面积>
@@ -963,6 +1209,16 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
         }
         
         const Object& obj = objects[idx];
+        
+        // 验证目标对象的数据完整性
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "选中目标 %zu (原索引 %d): 位置(%.1f,%.1f) 尺寸(%.1fx%.1f) 置信度=%.4f", 
+                           i, idx, obj.rect.x, obj.rect.y, obj.rect.width, obj.rect.height, obj.prob);
+        
+        if (obj.rect.width > 100000 || obj.rect.height > 100000 || obj.rect.width <= 0 || obj.rect.height <= 0) {
+            __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "❌ 选中目标 %zu 数据损坏！跳过此目标", i);
+            continue; // 跳过损坏的目标
+        }
+        
         selected_objects.push_back(obj);
         
         // 判断是否需要对当前目标进行姿态检测
@@ -971,7 +1227,10 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
         std::vector<keypoint> points;
         if (should_detect_pose) {
             try {
-                api->detect_pose(bgr_rotated, obj, points);
+                __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "对目标 %zu (索引 %d) 进行姿态检测", i + 1, idx);
+                api->detect_pose(crop_image, obj, points);
+                __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "姿态检测完成");
+                __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "points.size(): %zu", points.size());
                 for (auto& point : points) {
                     if (point.score < multi_target_keypoint_score_thresh) {
                         point.x = -1;
@@ -989,6 +1248,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
             } else {
                 __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "跳过目标 %zu (索引 %d) 的姿态检测", i + 1, idx);
             }
+
         }
         all_points.push_back(points);
         pose_detected.push_back(should_detect_pose);
@@ -1025,6 +1285,16 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
         const std::vector<keypoint>& points = all_points[target_idx];
         bool pose_detected_for_this_target = pose_detected[target_idx];
         
+        // 最终验证：检查Object数据是否仍然有效
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "构造返回对象 %zu: 原始位置(%.1f,%.1f) 尺寸(%.1fx%.1f)", 
+                           target_idx, obj.rect.x, obj.rect.y, obj.rect.width, obj.rect.height);
+        
+        if (obj.rect.width > 100000 || obj.rect.height > 100000 || obj.rect.width <= 0 || obj.rect.height <= 0) {
+                         __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "❌ 目标 %zu 数据在构造时仍然损坏！宽度=%.1f 高度=%.1f", 
+                                target_idx, obj.rect.width, obj.rect.height);
+            continue; // 跳过损坏的目标
+        }
+        
         // 重心直接赋值为NaN
         cv::Point2f trunk_gravity(NAN, NAN), head_gravity(NAN, NAN);
         float angleTrunkX = NAN, angleTrunkY = NAN, angleHeadX = NAN, angleHeadY = NAN;
@@ -1038,17 +1308,55 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
         
         std::vector<jint> kpVec;
         for (const auto& kp : points) {
-            kpVec.push_back(static_cast<jint>(kp.x));
-            kpVec.push_back(static_cast<jint>(kp.y));
+            // 关键点坐标映射：从裁剪后坐标映射到原始坐标
+            int mapped_kp_x = static_cast<int>(kp.x) + crop_x;
+            int mapped_kp_y = static_cast<int>(kp.y) + crop_y;
+            kpVec.push_back(mapped_kp_x);
+            kpVec.push_back(mapped_kp_y);
         }
         
         if (!kpVec.empty()) {
             env->SetIntArrayRegion(kpArr, 0, kpVec.size(), kpVec.data());
         }
         
+        // 坐标映射：从裁剪后坐标映射到原始坐标
+        int mapped_x = obj.rect.x + crop_x;
+        int mapped_y = obj.rect.y + crop_y;
+        
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "目标 %zu 坐标映射: 裁剪后(%.1f,%.1f) -> 原始(%d,%d), 偏移(%d,%d) %s", 
+                           target_idx, obj.rect.x, obj.rect.y, mapped_x, mapped_y, crop_x, crop_y,
+                           used_fallback ? "[备用检测]" : (did_crop ? "[裁剪检测]" : "[原图检测]"));
+        
+        // 输出关键点映射信息
+        if (!points.empty()) {
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "目标 %zu 关键点数量: %zu", target_idx, points.size());
+        }
+        
+        // 打印所有返回值
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "========== 目标 %zu 返回值详情 ==========", target_idx);
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "检测框: x=%d, y=%d, width=%.1f, height=%.1f", mapped_x, mapped_y, obj.rect.width, obj.rect.height);
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "置信度: prob=%.4f", obj.prob);
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "关键点数量: %zu", points.size());
+        
+        // 打印关键点坐标（映射后）
+        for (size_t kp_idx = 0; kp_idx < points.size(); ++kp_idx) {
+            int mapped_kp_x = static_cast<int>(points[kp_idx].x) + crop_x;
+            int mapped_kp_y = static_cast<int>(points[kp_idx].y) + crop_y;
+            __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "关键点[%zu]: 原始(%.1f,%.1f) -> 映射(%d,%d), score=%.3f", 
+                               kp_idx, points[kp_idx].x, points[kp_idx].y, mapped_kp_x, mapped_kp_y, points[kp_idx].score);
+        }
+        
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "躯干角度: X=%.2f°, Y=%.2f°", angleTrunkX, angleTrunkY);
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "头部角度: X=%.2f°, Y=%.2f°", angleHeadX, angleHeadY);
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "躯干重心: (%.2f, %.2f)", trunk_gravity.x, trunk_gravity.y);
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "头部重心: (%.2f, %.2f)", head_gravity.x, head_gravity.y);
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "是否进行姿态检测: %s", pose_detected_for_this_target ? "是" : "否");
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "坐标映射偏移: crop_x=%d, crop_y=%d", crop_x, crop_y);
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "======================================");
+        
         // 构造PoseResult对象
         jobject poseObj = env->NewObject(poseResultCls, ctor,
-            obj.rect.x, obj.rect.y, obj.rect.width, obj.rect.height, obj.prob, kpArr,
+            static_cast<float>(mapped_x), static_cast<float>(mapped_y), obj.rect.width, obj.rect.height, obj.prob, kpArr,
             angleTrunkX, angleTrunkY, angleHeadX, angleHeadY,
             trunk_gravity.x, trunk_gravity.y, head_gravity.x, head_gravity.y);
         
@@ -1063,6 +1371,20 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
         env->DeleteLocalRef(poseObj);
     }
     
+    // 打印最终返回的整体信息
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "========== 最终返回结果汇总 ==========");
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "总返回目标数量: %zu", selected_objects.size());
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "图像处理方式: %s", 
+                       used_fallback ? "16:9裁剪+备用检测" : 
+                       (did_crop ? (is_auto_crop_16_9 ? (use_crop_for_16_9 ? "16:9自动裁剪" : "16:9自动补padding") : "手动裁剪") : "原图检测"));
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "原始图像尺寸: %dx%d", original_width, original_height);
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "处理后图像尺寸: %dx%d", crop_image.cols, crop_image.rows);
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "坐标偏移: crop_x=%d, crop_y=%d", crop_x, crop_y);
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "排序方法: %s", multi_target_use_area_sort ? "按面积排序" : "按综合评分排序");
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "选择目标数: %s", multi_target_top_n == -1 ? "全部" : std::to_string(multi_target_top_n).c_str());
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "姿态检测目标: %s", 
+                       multi_target_selected_target == -1 ? "全部" : ("第" + std::to_string(multi_target_selected_target) + "个").c_str());
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "=====================================");
     __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MultiTarget completed, 返回 %zu 个目标", selected_objects.size());
     return jArr;
 }
