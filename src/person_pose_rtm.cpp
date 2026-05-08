@@ -345,14 +345,14 @@ void PersonPoseRtm::detect_pose(const cv::Mat &bgr, cv::Rect &bbox, std::vector<
 #endif
   
     // //滤波函数，平滑跳动
-	// for (int i = 0; i < num_joints; ++i)
-	// {
-	// 	double before_y = points[i].y;
-	// 	double before_x = points[i].x;
-	// 	points[i].y = joint_filters.filters[i].first.filter(points[i].y);
-	// 	points[i].x = joint_filters.filters[i].second.filter(points[i].x);
-	// 	//std::cout << "[滤波] joint[" << i << "]: before_y=" << before_y << ", after_y=" << points[i].y << ", before_x=" << before_x << ", after_x=" << points[i].x << std::endl;
-	// }
+	for (int i = 0; i < num_joints; ++i)
+	{
+		double before_y = points[i].y;
+		double before_x = points[i].x;
+		points[i].y = joint_filters.filters[i].first.filter(points[i].y);
+		points[i].x = joint_filters.filters[i].second.filter(points[i].x);
+		//std::cout << "[滤波] joint[" << i << "]: before_y=" << before_y << ", after_y=" << points[i].y << ", before_x=" << before_x << ", after_x=" << points[i].x << std::endl;
+	}
 
 	// for (int i = 0; i < points.size(); ++i)
 	// {

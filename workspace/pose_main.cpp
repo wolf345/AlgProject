@@ -6,7 +6,7 @@
 #include <deque>
 
 #include "pose_detect_api.h"
-#include "STrack.h"
+//#include "STrack.h"
 #include <benchmark.h>
 
 static int draw_fps(cv::Mat &rgb)
@@ -1433,83 +1433,83 @@ cv::Mat main_target_demo_with_fixed_point(PoseDetectAPI &pose_api, const cv::Mat
     return image;
 }
 
-// 新增：跟踪演示函数
-cv::Mat track_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, float detThresh = 0.35f)
-{
-    cv::Mat result = input_image.clone();
+// // 新增：跟踪演示函数
+// cv::Mat track_demo(PoseDetectAPI &pose_api, const cv::Mat &input_image, float detThresh = 0.35f)
+// {
+//     cv::Mat result = input_image.clone();
     
-    std::vector<Object> objects;
-    std::vector<STrack> tracked_objects;
+//     std::vector<Object> objects;
+//     std::vector<STrack> tracked_objects;
     
-    // 调用检测和跟踪
-    pose_api.detect_and_track(input_image, objects, tracked_objects, detThresh);
+//     // 调用检测和跟踪
+//     pose_api.detect_and_track(input_image, objects, tracked_objects, detThresh);
     
-    // 统计跟踪状态
-    int tracked_count = 0;
-    int lost_count = 0;
-    int new_count = 0;
+//     // 统计跟踪状态
+//     int tracked_count = 0;
+//     int lost_count = 0;
+//     int new_count = 0;
     
-    // 绘制跟踪结果
-    for (const auto& track : tracked_objects) {
-        if (track.state == TrackState::Tracked) {
-            tracked_count++;
-            // 获取边界框
-            cv::Rect_<float> rect(track.tlbr[0], track.tlbr[1], 
-                                 track.tlbr[2] - track.tlbr[0], 
-                                 track.tlbr[3] - track.tlbr[1]);
+//     // 绘制跟踪结果
+//     for (const auto& track : tracked_objects) {
+//         if (track.state == TrackState::Tracked) {
+//             tracked_count++;
+//             // 获取边界框
+//             cv::Rect_<float> rect(track.tlbr[0], track.tlbr[1], 
+//                                  track.tlbr[2] - track.tlbr[0], 
+//                                  track.tlbr[3] - track.tlbr[1]);
             
-            // 转换为整数坐标
-            cv::Rect rect_int(static_cast<int>(rect.x), static_cast<int>(rect.y),
-                             static_cast<int>(rect.width), static_cast<int>(rect.height));
+//             // 转换为整数坐标
+//             cv::Rect rect_int(static_cast<int>(rect.x), static_cast<int>(rect.y),
+//                              static_cast<int>(rect.width), static_cast<int>(rect.height));
             
-            // 绘制边界框
-            cv::Scalar color = cv::Scalar(0, 255, 0); // 绿色
-            cv::rectangle(result, rect_int, color, 2);
+//             // 绘制边界框
+//             cv::Scalar color = cv::Scalar(0, 255, 0); // 绿色
+//             cv::rectangle(result, rect_int, color, 2);
             
-            // 绘制跟踪ID
-            std::string track_id_text = "ID: " + std::to_string(track.track_id);
-            cv::putText(result, track_id_text, 
-                       cv::Point(rect_int.x, rect_int.y - 10),
-                       cv::FONT_HERSHEY_SIMPLEX, 0.5, color, 2);
+//             // 绘制跟踪ID
+//             std::string track_id_text = "ID: " + std::to_string(track.track_id);
+//             cv::putText(result, track_id_text, 
+//                        cv::Point(rect_int.x, rect_int.y - 10),
+//                        cv::FONT_HERSHEY_SIMPLEX, 0.5, color, 2);
             
-            // 绘制置信度
-            std::string score_text = "Score: " + std::to_string(track.score).substr(0, 4);
-            cv::putText(result, score_text, 
-                       cv::Point(rect_int.x, rect_int.y + rect_int.height + 20),
-                       cv::FONT_HERSHEY_SIMPLEX, 0.5, color, 2);
-        } else if (track.state == TrackState::Lost) {
-            lost_count++;
-            // 绘制丢失目标的边界框（红色）
-            cv::Rect_<float> rect(track.tlbr[0], track.tlbr[1], 
-                                 track.tlbr[2] - track.tlbr[0], 
-                                 track.tlbr[3] - track.tlbr[1]);
-            cv::Rect rect_int(static_cast<int>(rect.x), static_cast<int>(rect.y),
-                             static_cast<int>(rect.width), static_cast<int>(rect.height));
-            cv::Scalar color = cv::Scalar(0, 0, 255); // 红色
-            cv::rectangle(result, rect_int, color, 1);
-            std::string lost_text = "Lost ID: " + std::to_string(track.track_id);
-            cv::putText(result, lost_text, 
-                       cv::Point(rect_int.x, rect_int.y - 10),
-                       cv::FONT_HERSHEY_SIMPLEX, 0.4, color, 1);
-        } else if (track.state == TrackState::New) {
-            new_count++;
-        }
-    }
+//             // 绘制置信度
+//             std::string score_text = "Score: " + std::to_string(track.score).substr(0, 4);
+//             cv::putText(result, score_text, 
+//                        cv::Point(rect_int.x, rect_int.y + rect_int.height + 20),
+//                        cv::FONT_HERSHEY_SIMPLEX, 0.5, color, 2);
+//         } else if (track.state == TrackState::Lost) {
+//             lost_count++;
+//             // 绘制丢失目标的边界框（红色）
+//             cv::Rect_<float> rect(track.tlbr[0], track.tlbr[1], 
+//                                  track.tlbr[2] - track.tlbr[0], 
+//                                  track.tlbr[3] - track.tlbr[1]);
+//             cv::Rect rect_int(static_cast<int>(rect.x), static_cast<int>(rect.y),
+//                              static_cast<int>(rect.width), static_cast<int>(rect.height));
+//             cv::Scalar color = cv::Scalar(0, 0, 255); // 红色
+//             cv::rectangle(result, rect_int, color, 1);
+//             std::string lost_text = "Lost ID: " + std::to_string(track.track_id);
+//             cv::putText(result, lost_text, 
+//                        cv::Point(rect_int.x, rect_int.y - 10),
+//                        cv::FONT_HERSHEY_SIMPLEX, 0.4, color, 1);
+//         } else if (track.state == TrackState::New) {
+//             new_count++;
+//         }
+//     }
     
-    // 绘制统计信息
-    std::string stats_text = "Tracked: " + std::to_string(tracked_count) + 
-                            " Lost: " + std::to_string(lost_count) + 
-                            " New: " + std::to_string(new_count);
-    cv::putText(result, stats_text, cv::Point(10, 30),
-                cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255, 255, 255), 2);
+//     // 绘制统计信息
+//     std::string stats_text = "Tracked: " + std::to_string(tracked_count) + 
+//                             " Lost: " + std::to_string(lost_count) + 
+//                             " New: " + std::to_string(new_count);
+//     cv::putText(result, stats_text, cv::Point(10, 30),
+//                 cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255, 255, 255), 2);
     
-    // 添加跨帧关联信息
-    std::string association_text = "Cross-frame Association: Enabled";
-    cv::putText(result, association_text, cv::Point(10, 60),
-                cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 255, 255), 2);
+//     // 添加跨帧关联信息
+//     std::string association_text = "Cross-frame Association: Enabled";
+//     cv::putText(result, association_text, cv::Point(10, 60),
+//                 cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 255, 255), 2);
     
-    return result;
-}
+//     return result;
+// }
 
 // 避免关键点延时的多目标推理与可视化
 cv::Mat multi_target_demo_no_delay(PoseDetectAPI &pose_api, const cv::Mat &input_image, float detThresh, float keypointScoreThresh, int topN = -1, int selectedTarget = -1, bool useAreaSort = false, float cx = 0, float cy = 0)
@@ -2525,9 +2525,9 @@ int main(int argc, char **argv)
     // pose_api.set_frame_rate(25);    // 设置帧率
     
     // 启用跨帧关联（可选）
-    pose_api.enable_cross_frame_association(true);
-    pose_api.set_association_threshold(0.3f);  // 设置关联阈值
-    pose_api.set_max_association_frames(10);    // 设置最大关联帧数
+    //pose_api.enable_cross_frame_association(true);
+    //pose_api.set_association_threshold(0.3f);  // 设置关联阈值
+    //pose_api.set_max_association_frames(10);    // 设置最大关联帧数
     
     switch (atoi(argv[1]))
     {
@@ -2708,39 +2708,39 @@ int main(int argc, char **argv)
         }
         case 6:
         {
-            if (argc != 4) {
-                fprintf(stderr, "For track demo, mode=6, need 4 parameters: %s 6 input_video.mp4 output_video.mp4\n", argv[0]);
-                return -1;
-            }
-            const char* video_path = argv[2];      // 输入视频路径
-            const char* out_video = argv[3];       // 输出视频路径
+            // if (argc != 4) {
+            //     fprintf(stderr, "For track demo, mode=6, need 4 parameters: %s 6 input_video.mp4 output_video.mp4\n", argv[0]);
+            //     return -1;
+            // }
+            // const char* video_path = argv[2];      // 输入视频路径
+            // const char* out_video = argv[3];       // 输出视频路径
 
-            cv::VideoCapture cap(video_path);
-            if (!cap.isOpened()) {
-                std::cerr << "无法打开视频文件: " << video_path << std::endl;
-                break;
-            }
-            int width = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_WIDTH));
-            int height = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_HEIGHT));
-            int fps = static_cast<int>(cap.get(cv::CAP_PROP_FPS));
-            if (fps <= 0) fps = 25; // 默认帧率
-            cv::VideoWriter writer(out_video, cv::VideoWriter::fourcc('M','J','P','G'), fps, cv::Size(width, height));
-            if (!writer.isOpened()) {
-                std::cerr << "无法打开输出视频文件: " << out_video << std::endl;
-                break;
-            }
-            cv::Mat frame;
-            while (cap.read(frame)) {
-                // 调用跟踪演示函数
-                cv::Mat result = track_demo(pose_api, frame, 0.15f);
-                writer.write(result);
-                cv::imshow("Track Result", result);
-                if (cv::waitKey(1) == 27) break; // 按ESC退出
-            }
-            cap.release();
-            writer.release();
-            cv::destroyAllWindows();
-            break;
+            // cv::VideoCapture cap(video_path);
+            // if (!cap.isOpened()) {
+            //     std::cerr << "无法打开视频文件: " << video_path << std::endl;
+            //     break;
+            // }
+            // int width = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_WIDTH));
+            // int height = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_HEIGHT));
+            // int fps = static_cast<int>(cap.get(cv::CAP_PROP_FPS));
+            // if (fps <= 0) fps = 25; // 默认帧率
+            // cv::VideoWriter writer(out_video, cv::VideoWriter::fourcc('M','J','P','G'), fps, cv::Size(width, height));
+            // if (!writer.isOpened()) {
+            //     std::cerr << "无法打开输出视频文件: " << out_video << std::endl;
+            //     break;
+            // }
+            // cv::Mat frame;
+            // while (cap.read(frame)) {
+            //     // 调用跟踪演示函数
+            //     //cv::Mat result = track_demo(pose_api, frame, 0.15f);
+            //     writer.write(result);
+            //     cv::imshow("Track Result", result);
+            //     if (cv::waitKey(1) == 27) break; // 按ESC退出
+            // }
+            // cap.release();
+            // writer.release();
+            // cv::destroyAllWindows();
+            // break;
         }
         case 7:
         {

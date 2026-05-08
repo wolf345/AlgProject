@@ -1,0 +1,53 @@
+package com.example.peoplecounting;
+
+import android.graphics.Bitmap;
+
+/**
+ * JNI 封装：对应 native 库 {@code libpeople_counting_api.so}。
+ * <p>
+ * 使用前将模型从 assets 拷贝到应用可读写目录，再调用 {@link #init(String, String)} 传入绝对路径。
+ */
+public class PeopleCounting {
+    static {
+        System.loadLibrary("people_counting_api");
+    }
+
+    private long nativePtr;
+
+    public PeopleCounting() {
+        nativePtr = nativeCreate();
+    }
+
+    public void release() {
+        if (nativePtr != 0) {
+            nativeDestroy(nativePtr);
+            nativePtr = 0;
+        }
+    }
+
+    /**
+     * @param paramPath ncnn .param 绝对路径
+     * @param binPath   ncnn .bin 绝对路径
+     */
+    public boolean init(String paramPath, String binPath) {
+        return nativeInit(nativePtr, paramPath, binPath);
+    }
+
+    /**
+     * 对 Bitmap 做人检测（仅 person 类）。
+     *
+     * @return 与 native 约定一致：{@code result[0]} 为人数 N；之后每 5 个 float 一组：
+     * xmin, ymin, xmax, ymax, score。失败返回 null。
+     */
+    public float[] analyze(Bitmap bitmap) {
+        return nativeAnalyzeBitmap(nativePtr, bitmap);
+    }
+
+    private native long nativeCreate();
+
+    private native void nativeDestroy(long ptr);
+
+    private native boolean nativeInit(long ptr, String paramPath, String binPath);
+
+    private native float[] nativeAnalyzeBitmap(long ptr, Bitmap bitmap);
+}

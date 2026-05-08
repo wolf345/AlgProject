@@ -2,6 +2,8 @@
 #include <vector>
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
+//#include <opencv2/imgcodecs.hpp>
+#include <opencv2/opencv.hpp>
 #include "pose_detect_api.h"
 #include <android/log.h>
 #include <android/bitmap.h>
@@ -832,18 +834,21 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseBitmapWithFixedPoin
     return jArr;
 }
 
+
+static bool write_image = false;
 // 新增：多目标检测接口（基于multi_target_demo逻辑，NV21格式）
 JNIEXPORT jobjectArray JNICALL
 Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNIEnv* env, jobject, jlong ptr,
                                                                               jbyteArray nv21, jint width, jint height) {
-    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MultiTarget begin!");  
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "nativeDetectAndPoseNV21MultiTarget begin!");  
     
     auto* api = reinterpret_cast<PoseDetectAPI*>(ptr);
-    //__android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MultiTarget");
+
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] ptr=%p, width=%d, height=%d", api, width, height);
     
     // 参数有效性检查
     if (!api || !nv21 || width <= 0 || height <= 0) {
-        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "参数无效: api=%p, nv21=%p, width=%d, height=%d", 
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] 参数无效: api=%p, nv21=%p, width=%d, height=%d", 
                            api, nv21, width, height);
         return nullptr;
     }
@@ -854,55 +859,160 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
     // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_use_area_sort: %d", multi_target_use_area_sort);
     // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_fixed_point_x: %f", multi_target_fixed_point_x);
     // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "multi_target_fixed_point_y: %f", multi_target_fixed_point_y);
-    // 检查NV21数组大小
+    // 1. 获取 NV21 数据指针并检查尺寸要求
     jsize nv21_length = env->GetArrayLength(nv21);
-    jsize expected_length = width * (height + height / 2);
-    if (nv21_length < expected_length) {
-        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "NV21数组大小不足: 实际=%d, 期望=%d", nv21_length, expected_length);
-        return nullptr;
-    }
-    // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nv21_length: %d", nv21_length);
-    // __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "expected_length: %d", expected_length);
+    jsize expected_length = width * height * 3 / 2; // NV21格式: Y + UV
     
-    // 1. 获取像素数据
-    jbyte* nv21_ptr = env->GetByteArrayElements(nv21, 0);
-    if (nv21_ptr == nullptr) {
-        __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "无法获取NV21数组元素");
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] nv21数组长度检查: length=%d, expected=%d, width=%d, height=%d, 宽高比=%.2f", 
+        nv21_length, expected_length, width, height, (float)width/(float)height);
+    
+    // 自动调整为偶数尺寸（NV21格式要求）
+    int adjusted_width = width;
+    int adjusted_height = height;
+    
+    if (width % 2 != 0) {
+        adjusted_width = width - 1;  // 向下调整为偶数
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] 宽度调整: %d -> %d", width, adjusted_width);
+    }
+    if (height % 2 != 0) {
+        adjusted_height = height - 1;  // 向下调整为偶数
+        __android_log_print(ANDROID_LOG_WARN, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] 高度调整: %d -> %d", height, adjusted_height);
+    }
+    
+    // 更新期望长度
+    jsize adjusted_expected_length = adjusted_width * adjusted_height * 3 / 2;
+    
+    if (nv21_length < adjusted_expected_length) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] NV21数组长度不足: 实际=%d, 期望=%d (调整后)", nv21_length, adjusted_expected_length);
         return nullptr;
     }
-    //__android_log_print(ANDROID_LOG_INFO, "PoseDetect", "111111");
-    cv::Mat nv21_mat(height + height / 2, width, CV_8UC1, (unsigned char*)nv21_ptr);
-    //cv::imwrite("/data/data/com.lp.smsrecord/nv21_mat.jpg", nv21_mat);
-    //__android_log_print(ANDROID_LOG_INFO, "PoseDetect", "222222");
-    cv::Mat img3;
-    //img3 = nv21_mat.clone();
-    cv::cvtColor(nv21_mat, img3, cv::COLOR_YUV2BGR_NV21);
-    //cv::imwrite("/data/data/com.lp.smsrecord/img3.jpg", img3);
-    //__android_log_print(ANDROID_LOG_INFO, "PoseDetect", "333333");
+    
+    jbyte* nv21_ptr = env->GetByteArrayElements(nv21, nullptr);
+    if (nv21_ptr == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] 无法获取NV21数组元素");
+        return nullptr;
+    }
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] nv21_ptr=%p, nv21 length=%d", nv21_ptr, nv21_length);
+
+    // 使用调整后的尺寸
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] 使用调整后尺寸: %dx%d", adjusted_width, adjusted_height);
+
+    // 对于宽大于高的情况，使用更安全的Mat构造方式
+    cv::Mat nv21_mat;
+    if (adjusted_width > adjusted_height) {
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] 宽>高模式，使用安全构造");
+        // 先复制数据到连续内存，确保step正确
+        int nv21_rows = adjusted_height + adjusted_height / 2;
+        size_t total_bytes = adjusted_width * nv21_rows;
+        nv21_mat = cv::Mat(nv21_rows, adjusted_width, CV_8UC1);
+        
+        // 按行复制，处理尺寸调整
+        for (int row = 0; row < nv21_rows; row++) {
+            memcpy(nv21_mat.ptr(row), (unsigned char*)nv21_ptr + row * width, adjusted_width);
+        }
+    } else {
+        __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] 高>=宽模式，使用直接构造");
+        // 如果尺寸有调整，需要使用复制方式
+        if (adjusted_width != width || adjusted_height != height) {
+            int nv21_rows = adjusted_height + adjusted_height / 2;
+            nv21_mat = cv::Mat(nv21_rows, adjusted_width, CV_8UC1);
+            for (int row = 0; row < nv21_rows; row++) {
+                memcpy(nv21_mat.ptr(row), (unsigned char*)nv21_ptr + row * width, adjusted_width);
+            }
+        } else {
+            // 完全按照手部检测的方式：直接用指针构造Mat
+            nv21_mat = cv::Mat(adjusted_height + adjusted_height / 2, adjusted_width, CV_8UC1, (unsigned char*)nv21_ptr);
+        }
+    }
+    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] nv21_mat构造完成: %dx%d, step=%d, continuous=%d", 
+        nv21_mat.cols, nv21_mat.rows, (int)nv21_mat.step, (int)nv21_mat.isContinuous());
+    
+    // 检查Mat的有效性
+    if (nv21_mat.empty() || nv21_mat.data == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] nv21_mat无效!");
+        env->ReleaseByteArrayElements(nv21, nv21_ptr, JNI_ABORT);
+        return nullptr;
+    }
+
+    // 保存一次用于调试
+    // if(!write_image)  
+    // {
+    //     cv::imwrite("/sdcard/nv21_mat.jpg", nv21_mat);
+    //     write_image = true;
+    //     __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] 保存调试图片完成");
+    // }
+    
+    // 完全按照手部检测的方式进行转换
+    cv::Mat bgr;
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] 开始cvtColor转换...");
+    cv::cvtColor(nv21_mat, bgr, cv::COLOR_YUV2BGR_NV21);
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] cvtColor转换完成: %dx%d", bgr.cols, bgr.rows);
+    // unsigned char* nv21_data = nv21_mat.data;
+    // unsigned char* bgr_data = bgr.data;
+    
+    // // NV21格式：前width*height字节是Y，后面是交替的VU
+    // for (int y = 0; y < height; y++) {
+    //     for (int x = 0; x < width; x++) {
+    //         int y_idx = y * width + x;
+    //         int uv_idx = width * height + (y / 2) * width + (x & ~1);
+            
+    //         unsigned char Y = nv21_data[y_idx];
+    //         unsigned char V = nv21_data[uv_idx];
+    //         unsigned char U = nv21_data[uv_idx + 1];
+            
+    //         // YUV到BGR转换公式
+    //         int r = Y + 1.402f * (V - 128);
+    //         int g = Y - 0.344f * (U - 128) - 0.714f * (V - 128);
+    //         int b = Y + 1.772f * (U - 128);
+            
+    //         // 限制范围到0-255
+    //         r = r < 0 ? 0 : (r > 255 ? 255 : r);
+    //         g = g < 0 ? 0 : (g > 255 ? 255 : g);
+    //         b = b < 0 ? 0 : (b > 255 ? 255 : b);
+            
+    //         int bgr_idx = (y * width + x) * 3;
+    //         bgr_data[bgr_idx] = b;     // B
+    //         bgr_data[bgr_idx + 1] = g; // G
+    //         bgr_data[bgr_idx + 2] = r; // R
+    //     }
+    // }
+    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] 手动转换完成: %dx%d", bgr.cols, bgr.rows);
+
     // 根据旋转参数进行旋转
     cv::Mat bgr_rotated;
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] 旋转参数: %d", multi_target_rotation);
     switch (multi_target_rotation) {
         case 0: // 0° - 不旋转
-            bgr_rotated = img3.clone();
+            bgr_rotated = bgr.clone();
             break;
         case 1: // 90° - 顺时针旋转90°
-            cv::rotate(img3, bgr_rotated, cv::ROTATE_90_CLOCKWISE);
+            cv::rotate(bgr, bgr_rotated, cv::ROTATE_90_CLOCKWISE);
             break;
         case 2: // 180° - 顺时针旋转180°
-            cv::rotate(img3, bgr_rotated, cv::ROTATE_180);
+            cv::rotate(bgr, bgr_rotated, cv::ROTATE_180);
             break;
         case 3: // 270° - 顺时针旋转270° (逆时针90°)
-            cv::rotate(img3, bgr_rotated, cv::ROTATE_90_COUNTERCLOCKWISE);
+            cv::rotate(bgr, bgr_rotated, cv::ROTATE_90_COUNTERCLOCKWISE);
             break;
         default:
             // 默认90°旋转
-            cv::rotate(img3, bgr_rotated, cv::ROTATE_90_CLOCKWISE);
+            cv::rotate(bgr, bgr_rotated, cv::ROTATE_90_CLOCKWISE);
             break;
     }
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] 旋转后图像尺寸: %d x %d", bgr_rotated.cols, bgr_rotated.rows);
+    //cv::imwrite("/sdcard/bgr_rotated.jpg", bgr_rotated);
+    //cv::imshow("bgr_rotated",bgr_rotated);
+    //cv::waitKey(0);
+    // if(!write_image)  
+    // {
+        
+    //     write_image = true;
+    // }
     
-    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "图像旋转: %d (0=0°, 1=90°, 2=180°, 3=270°)", multi_target_rotation);
-    env->ReleaseByteArrayElements(nv21, nv21_ptr, 0);
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetectJNI", "[nativeDetectAndPoseNV21MultiTarget] 图像旋转: %d (0=0°, 1=90°, 2=180°, 3=270°)", multi_target_rotation);
+    
 
     //bgr_rotated = cv::imread("/data/data/com.lp.smsrecord/person3.jpg");
     // 1. 智能图像裁剪
@@ -981,7 +1091,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
     
     std::vector<Object> objects;
     bool used_fallback = false; // 标记是否使用了备用检测
-    
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "开始检测2，图像尺寸: %dx%d, 检测阈值: %f", crop_image.cols, crop_image.rows, multi_target_det_thresh);
     try {
         // 第一次检测：使用裁剪后的图像
         api->detect(crop_image, objects, multi_target_det_thresh);
@@ -1041,6 +1151,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
         __android_log_print(ANDROID_LOG_ERROR, "PoseDetect", "检测过程中发生异常: %s", e.what());
         return nullptr;
     }
+    __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "检测完成，图像尺寸: %dx%d, 检测阈值: %f", crop_image.cols, crop_image.rows, multi_target_det_thresh);
     
     // 3. 运动检测和智能补偿机制
     static std::vector<Object> last_objects_multi;
@@ -1386,6 +1497,7 @@ Java_com_example_posedetect_PoseDetectAPI_nativeDetectAndPoseNV21MultiTarget(JNI
                        multi_target_selected_target == -1 ? "全部" : ("第" + std::to_string(multi_target_selected_target) + "个").c_str());
     __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "=====================================");
     __android_log_print(ANDROID_LOG_INFO, "PoseDetect", "nativeDetectAndPoseNV21MultiTarget completed, 返回 %zu 个目标", selected_objects.size());
+    env->ReleaseByteArrayElements(nv21, nv21_ptr, 0);
     return jArr;
 }
 

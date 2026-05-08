@@ -45,15 +45,15 @@ private:
     bool use_gpu = false;
     
     // BYTETracker 相关参数
-    int frame_rate = 25;
-    int track_buffer = 25;
+    // int frame_rate = 25;
+    // int track_buffer = 25;
     
     // 跨帧关联相关参数
-    bool enable_cross_frame = false;
-    float association_threshold = 0.3f;
-    int max_association_frames = 5;
-    // std::vector<std::vector<STrack>> historical_tracks;  // 历史跟踪记录
-    int current_frame_id = 0;
+    // bool enable_cross_frame = false;
+    // float association_threshold = 0.3f;
+    // int max_association_frames = 5;
+    // // std::vector<std::vector<STrack>> historical_tracks;  // 历史跟踪记录
+    // int current_frame_id = 0;
     
     // // 私有辅助方法
     // float calculate_iou(const cv::Rect_<float>& rect1, const cv::Rect_<float>& rect2);

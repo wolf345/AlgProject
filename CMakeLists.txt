@@ -8,8 +8,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # 项目名称
 project(demo)
 
-# 启用调试信息
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -O3")
+# 启用调试信息和异常处理
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -O3 -fexceptions -frtti")
 
 # # 查找 OpenMP（用于并行计算）
 # find_package(OpenMP REQUIRED)
@@ -72,6 +72,7 @@ message(${NCNN_LIB_DIR})
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/service/include
     ${CMAKE_CURRENT_SOURCE_DIR}/bytetrack/include
     ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/eigen-3.3.8
     ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/eigen-3.3.8/Eigen
@@ -123,6 +124,8 @@ if(BUILD_FOR_ANDROID)
         src/person_detetct_rtm.cpp
         src/person_pose_rtm.cpp
         src/pose_detect_api.cpp
+        src/person_detect_yolofast.cpp
+        service/src/people_counting.cpp
         src/pose_detect_jni.cpp
         #bytetrack
         # bytetrack/src/BYTETracker.cpp
@@ -131,6 +134,12 @@ if(BUILD_FOR_ANDROID)
         # bytetrack/src/lapjv.cpp
         # bytetrack/src/utils.cpp
     )
+    #人流量分析api
+    add_library(people_counting_api SHARED
+        src/person_detect_yolofast.cpp
+        service/src/people_counting.cpp
+        service/src/people_counting_jni.cpp
+    )
 else()
     add_library(pose_detector_api SHARED
         #pose
@@ -138,6 +147,8 @@ else()
         src/person_detetct_rtm.cpp
         src/person_pose_rtm.cpp
         src/pose_detect_api.cpp
+        src/person_detect_yolofast.cpp
+        service/src/people_counting.cpp
         #不包含pose_detect_jni.cpp
         #bytetrack
         # bytetrack/src/BYTETracker.cpp
@@ -145,6 +156,10 @@ else()
         # bytetrack/src/kalmanFilter.cpp
         # bytetrack/src/lapjv.cpp
         # bytetrack/src/utils.cpp
+    )
+    add_library(people_counting_api SHARED
+        src/person_detect_yolofast.cpp
+        service/src/people_counting.cpp
     )
 endif()
 
@@ -160,8 +175,21 @@ if(NOT BUILD_FOR_ANDROID)
         ${EXTRA_LIBS}
         OpenMP::OpenMP_CXX
     )
+    #人流量分析api
+    target_link_libraries(people_counting_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+        OpenMP::OpenMP_CXX
+    )
 else()
     target_link_libraries(pose_detector_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+    )
+    #人流量分析api
+    target_link_libraries(people_counting_api
         PRIVATE
         ${OpenCV_LIBRARIES}
         ${EXTRA_LIBS}
@@ -191,6 +219,17 @@ else()
         ${OpenCV_LIBRARIES}
         ncnn
         # 其他PC需要的库
+    )
+
+
+    add_executable(people_counting_main
+        workspace/people_counting_main.cpp
+    )
+    target_link_libraries(people_counting_main
+        PRIVATE
+        people_counting_api
+        ${OpenCV_LIBRARIES}
+        ncnn
     )
 
 endif()
@@ -238,6 +277,19 @@ else()
     endif()
 endif()
 
+
+set(OUTPUT_DIR_PEOPLE_COUNTING ${CMAKE_BINARY_DIR}/output_people_counting)
+file(MAKE_DIRECTORY ${OUTPUT_DIR_PEOPLE_COUNTING})
+
+add_custom_command(TARGET people_counting_api POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:people_counting_api> ${OUTPUT_DIR_PEOPLE_COUNTING}
+)
+
+add_custom_command(TARGET people_counting_api POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
+    ${OUTPUT_DIR_PEOPLE_COUNTING}
+)
 # 可选：拷贝 demo、demo_api 可执行文件
 # add_custom_command(TARGET demo POST_BUILD
 #     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:demo> ${OUTPUT_DIR}
