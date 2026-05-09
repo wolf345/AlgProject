@@ -235,8 +235,13 @@ else()
 endif()
 
 
-# 设置输出目录
-set(OUTPUT_DIR ${CMAKE_BINARY_DIR}/output)
+# 设置输出目录（子目录名区分平台，避免 x86 / Android 产物混放或覆盖）
+if(BUILD_FOR_ANDROID)
+    set(ALG_OUTPUT_SUFFIX "android_armeabi-v7a")
+else()
+    set(ALG_OUTPUT_SUFFIX "x86")
+endif()
+set(OUTPUT_DIR ${CMAKE_BINARY_DIR}/output_${ALG_OUTPUT_SUFFIX})
 file(MAKE_DIRECTORY ${OUTPUT_DIR})
 
 if(BUILD_FOR_ANDROID)
@@ -278,18 +283,31 @@ else()
 endif()
 
 
-set(OUTPUT_DIR_PEOPLE_COUNTING ${CMAKE_BINARY_DIR}/output_people_counting)
+set(OUTPUT_DIR_PEOPLE_COUNTING ${CMAKE_BINARY_DIR}/output_people_counting_${ALG_OUTPUT_SUFFIX})
 file(MAKE_DIRECTORY ${OUTPUT_DIR_PEOPLE_COUNTING})
 
 add_custom_command(TARGET people_counting_api POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:people_counting_api> ${OUTPUT_DIR_PEOPLE_COUNTING}
 )
 
-add_custom_command(TARGET people_counting_api POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
-    ${OUTPUT_DIR_PEOPLE_COUNTING}
-)
+if(BUILD_FOR_ANDROID)
+    add_custom_command(TARGET people_counting_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib/*.a
+        ${OUTPUT_DIR_PEOPLE_COUNTING}
+    )
+    add_custom_command(TARGET people_counting_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencv-mobile-4.11.0-android/sdk/native/staticlibs/armeabi-v7a/*.a
+        ${OUTPUT_DIR_PEOPLE_COUNTING}
+    )
+else()
+    add_custom_command(TARGET people_counting_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
+        ${OUTPUT_DIR_PEOPLE_COUNTING}
+    )
+endif()
 # 可选：拷贝 demo、demo_api 可执行文件
 # add_custom_command(TARGET demo POST_BUILD
 #     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:demo> ${OUTPUT_DIR}
