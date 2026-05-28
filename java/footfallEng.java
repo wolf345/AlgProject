@@ -1,4 +1,4 @@
-package com.example.peoplecounting;
+package com.footfall.sdk;
 
 import android.graphics.Bitmap;
 
@@ -7,14 +7,14 @@ import android.graphics.Bitmap;
  * <p>
  * 使用前将模型从 assets 拷贝到应用可读写目录，再调用 {@link #init(String, String)} 传入绝对路径。
  */
-public class PeopleCounting {
+public class footfallEng {
     static {
         System.loadLibrary("people_counting_api");
     }
 
     private long nativePtr;
 
-    public PeopleCounting() {
+    public footfallEng() {
         nativePtr = nativeCreate();
     }
 
@@ -43,6 +43,15 @@ public class PeopleCounting {
         return nativeAnalyzeBitmap(nativePtr, bitmap);
     }
 
+    /**
+     * 对连续 BGR 缓冲区做人检测（{@code bgrBuffer.length >= width * height * 3}）。
+     *
+     * @return 与 {@link #analyze(Bitmap)} 相同布局；失败返回 null。
+     */
+    public float[] analyze(int width, int height, byte[] bgrBuffer) {
+        return nativeAnalyzeBgr(nativePtr, width, height, bgrBuffer);
+    }
+
     private native long nativeCreate();
 
     private native void nativeDestroy(long ptr);
@@ -50,4 +59,6 @@ public class PeopleCounting {
     private native boolean nativeInit(long ptr, String paramPath, String binPath);
 
     private native float[] nativeAnalyzeBitmap(long ptr, Bitmap bitmap);
+
+    private native float[] nativeAnalyzeBgr(long ptr, int width, int height, byte[] bgrBuffer);
 }

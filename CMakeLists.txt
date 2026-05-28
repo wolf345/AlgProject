@@ -20,7 +20,7 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -O3 -fexceptions -frtti")
 #     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${OpenMP_EXE_LINKER_FLAGS}")
 # endif()
 
-option(BUILD_FOR_ANDROID "Build for Android platform" OFF)
+option(BUILD_FOR_ANDROID "Build for Android platform" ON)
 
 if(BUILD_FOR_ANDROID)
     message(STATUS "==> Build for Android")
@@ -138,7 +138,8 @@ if(BUILD_FOR_ANDROID)
     add_library(people_counting_api SHARED
         src/person_detect_yolofast.cpp
         service/src/people_counting.cpp
-        service/src/people_counting_jni.cpp
+        # JNI 暂不编入 .so，恢复时取消下行注释
+        # service/src/people_counting_jni.cpp
     )
 else()
     add_library(pose_detector_api SHARED

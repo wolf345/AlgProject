@@ -1,6 +1,6 @@
-# PeopleCounting 接口说明（Android）
+# footfallEng 接口说明（Android）
 
-动态库：`libpeople_counting_api.so`，Java 类：`com.example.peoplecounting.PeopleCounting`（需一并接入）。
+动态库：`libpeople_counting_api.so`，Java 类：`com.footfall.sdk.footfallEng`（需一并接入）。
 
 ---
 
@@ -8,7 +8,7 @@
 
 | 方法 | 说明 |
 |------|------|
-| `PeopleCounting()` | 构造实例（内部加载 native 对象）。 |
+| `footfallEng()` | 构造实例（内部加载 native 对象）。 |
 | `boolean init(String paramPath, String binPath)` | 加载 ncnn 模型。`paramPath`、`binPath` 为 **磁盘上可读文件的绝对路径**。成功返回 `true`，失败返回 `false`。 |
 | `float[] analyze(Bitmap bitmap)` | 对一帧图片做人检测。成功返回数组；失败返回 `null`。 |
 | `void release()` | 释放 native 资源，用完后调用。 |
@@ -30,7 +30,7 @@
 ## 调用示例（Kotlin）
 
 ```kotlin
-val pc = PeopleCounting()
+val pc = footfallEng()
 if (!pc.init(paramFile.absolutePath, binFile.absolutePath)) {
     return // 初始化失败
 }
@@ -52,7 +52,7 @@ pc.release()
 ## 调用示例（Java）
 
 ```java
-PeopleCounting pc = new PeopleCounting();
+footfallEng pc = new footfallEng();
 try {
     if (!pc.init(paramFile.getAbsolutePath(), binFile.getAbsolutePath())) {
         return; // 初始化失败
