@@ -1,0 +1,63 @@
+# Build output directories
+build/
+build-*/
+build_*/
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+Makefile
+compile_commands.json
+
+# Compiled object files
+*.d
+*.o
+*.obj
+*.lo
+*.slo
+
+# Precompiled headers
+*.gch
+*.pch
+
+# Libraries
+# *.so
+# *.so.*
+# *.dylib
+# *.dll
+# *.a
+# *.lib
+# *.la
+# *.lai
+
+# Executables
+*.exe
+*.out
+*.app
+
+# Archives / compressed packages
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.tar.bz2
+*.tbz2
+*.tar.xz
+*.txz
+*.rar
+*.7z
+*.gz
+
+# IDE / editor
+.cursor/
+.vscode/
+.idea/
+*.swp
+*~
+
+# OS
+.DS_Store
+Thumbs.db
