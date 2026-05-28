@@ -9,9 +9,19 @@
 | 方法 | 说明 |
 |------|------|
 | `footfallEng()` | 构造实例（内部加载 native 对象）。 |
-| `boolean init(String paramPath, String binPath)` | 加载 ncnn 模型。`paramPath`、`binPath` 为 **磁盘上可读文件的绝对路径**。成功返回 `true`，失败返回 `false`。 |
+| `boolean init(String paramPath, String binPath)` | 加载 ncnn 模型（默认 **NanoDet** 后端）。 |
+| `boolean init(String paramPath, String binPath, int backend)` | 加载 ncnn 模型并指定后端。`backend` 为 `BACKEND_YOLOFAST`(0) 或 `BACKEND_NANODET`(1)。 |
 | `float[] analyze(Bitmap bitmap)` | 对一帧图片做人检测。成功返回数组；失败返回 `null`。 |
 | `void release()` | 释放 native 资源，用完后调用。 |
+
+### 后端与模型
+
+| backend | 常量 | 模型文件 |
+|---------|------|----------|
+| NanoDet（默认） | `footfallEng.BACKEND_NANODET` | `nanodet-plus-m_416.param` / `.bin` |
+| YoloFast | `footfallEng.BACKEND_YOLOFAST` | `person_counting_fastest_coco.param` / `.bin` |
+
+`backend` 与模型必须匹配，否则 `init` 可能失败或检测异常。
 
 调用顺序：`构造` → `init`（成功）→ 多次 `analyze` → `release`。
 
@@ -49,11 +59,12 @@ pc.release()
 
 ---
 
-## 调用示例（Java）
+## 调用示例（Java，NanoDet 默认）
 
 ```java
 footfallEng pc = new footfallEng();
 try {
+    // 默认 NanoDet，模型为 nanodet-plus-m_416.param / .bin
     if (!pc.init(paramFile.getAbsolutePath(), binFile.getAbsolutePath())) {
         return; // 初始化失败
     }
@@ -70,6 +81,22 @@ try {
         int ymax = (int) result[b + 3];
         float score = result[b + 4];
     }
+} finally {
+    pc.release();
+}
+```
+
+## 调用示例（Java，YoloFast）
+
+```java
+footfallEng pc = new footfallEng();
+try {
+    if (!pc.init(paramFile.getAbsolutePath(), binFile.getAbsolutePath(),
+            footfallEng.BACKEND_YOLOFAST)) {
+        return; // 初始化失败
+    }
+    float[] result = pc.analyze(bitmap);
+    // 解析方式与 NanoDet 相同
 } finally {
     pc.release();
 }

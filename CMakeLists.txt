@@ -20,7 +20,7 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -O3 -fexceptions -frtti")
 #     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${OpenMP_EXE_LINKER_FLAGS}")
 # endif()
 
-option(BUILD_FOR_ANDROID "Build for Android platform" ON)
+option(BUILD_FOR_ANDROID "Build for Android platform" OFF)
 
 if(BUILD_FOR_ANDROID)
     message(STATUS "==> Build for Android")
@@ -125,6 +125,7 @@ if(BUILD_FOR_ANDROID)
         src/person_pose_rtm.cpp
         src/pose_detect_api.cpp
         src/person_detect_yolofast.cpp
+        src/person_detect_nanodet.cpp
         service/src/people_counting.cpp
         src/pose_detect_jni.cpp
         #bytetrack
@@ -137,9 +138,9 @@ if(BUILD_FOR_ANDROID)
     #人流量分析api
     add_library(people_counting_api SHARED
         src/person_detect_yolofast.cpp
+        src/person_detect_nanodet.cpp
         service/src/people_counting.cpp
-        # JNI 暂不编入 .so，恢复时取消下行注释
-        # service/src/people_counting_jni.cpp
+        service/src/people_counting_jni.cpp
     )
 else()
     add_library(pose_detector_api SHARED
@@ -149,6 +150,7 @@ else()
         src/person_pose_rtm.cpp
         src/pose_detect_api.cpp
         src/person_detect_yolofast.cpp
+        src/person_detect_nanodet.cpp
         service/src/people_counting.cpp
         #不包含pose_detect_jni.cpp
         #bytetrack
@@ -160,6 +162,7 @@ else()
     )
     add_library(people_counting_api SHARED
         src/person_detect_yolofast.cpp
+        src/person_detect_nanodet.cpp
         service/src/people_counting.cpp
     )
 endif()

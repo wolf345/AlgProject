@@ -8,6 +8,11 @@ import android.graphics.Bitmap;
  * 使用前将模型从 assets 拷贝到应用可读写目录，再调用 {@link #init(String, String)} 传入绝对路径。
  */
 public class footfallEng {
+    /** 底层检测器：person_detect_yolofast */
+    public static final int BACKEND_YOLOFAST = 0;
+    /** 底层检测器：person_detect_nanodet */
+    public static final int BACKEND_NANODET = 1;
+
     static {
         System.loadLibrary("people_counting_api");
     }
@@ -30,7 +35,16 @@ public class footfallEng {
      * @param binPath   ncnn .bin 绝对路径
      */
     public boolean init(String paramPath, String binPath) {
-        return nativeInit(nativePtr, paramPath, binPath);
+        return init(paramPath, binPath, BACKEND_NANODET);
+    }
+
+    /**
+     * @param paramPath ncnn .param 绝对路径
+     * @param binPath   ncnn .bin 绝对路径
+     * @param backend   {@link #BACKEND_YOLOFAST} 或 {@link #BACKEND_NANODET}
+     */
+    public boolean init(String paramPath, String binPath, int backend) {
+        return nativeInit(nativePtr, paramPath, binPath, backend);
     }
 
     /**
@@ -56,7 +70,7 @@ public class footfallEng {
 
     private native void nativeDestroy(long ptr);
 
-    private native boolean nativeInit(long ptr, String paramPath, String binPath);
+    private native boolean nativeInit(long ptr, String paramPath, String binPath, int backend);
 
     private native float[] nativeAnalyzeBitmap(long ptr, Bitmap bitmap);
 

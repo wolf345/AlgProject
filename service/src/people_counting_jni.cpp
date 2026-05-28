@@ -47,7 +47,7 @@ Java_com_footfall_sdk_footfallEng_nativeDestroy(JNIEnv *env, jobject, jlong ptr)
 
 JNIEXPORT jboolean JNICALL
 Java_com_footfall_sdk_footfallEng_nativeInit(JNIEnv *env, jobject, jlong ptr, jstring param_path,
-                                                          jstring bin_path)
+                                             jstring bin_path, jint backend)
 {
     auto *pc = reinterpret_cast<PeopleCounting *>(ptr);
     if (!pc || !param_path || !bin_path)
@@ -55,7 +55,10 @@ Java_com_footfall_sdk_footfallEng_nativeInit(JNIEnv *env, jobject, jlong ptr, js
 
     const char *p = env->GetStringUTFChars(param_path, nullptr);
     const char *b = env->GetStringUTFChars(bin_path, nullptr);
-    bool ok = pc->init(p, b);
+    PeopleCountingBackend be =
+        (backend == static_cast<jint>(PeopleCountingBackend::YoloFast)) ? PeopleCountingBackend::YoloFast
+                                                                        : PeopleCountingBackend::NanoDet;
+    bool ok = pc->init(p, b, be);
     env->ReleaseStringUTFChars(param_path, p);
     env->ReleaseStringUTFChars(bin_path, b);
     return ok ? JNI_TRUE : JNI_FALSE;
