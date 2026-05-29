@@ -200,13 +200,13 @@ std::vector<NanoDetBox> PersonDetectNanodet::detectOnLetterbox(cv::Mat image, fl
 #if NCNN_VULKAN
     ex.set_vulkan_compute(hasGPU);
 #endif
-    ex.input("data", input);
+    ex.input("in0", input);
 
     std::vector<std::vector<NanoDetBox>> results;
     results.resize(static_cast<size_t>(numClass));
 
     ncnn::Mat out;
-    ex.extract("output", out);
+    ex.extract("out0", out);
 
     std::vector<CenterPrior> centerPriors;
     generateGridCenterPriors(inputHeight, inputWidth, strides, centerPriors);
@@ -226,6 +226,13 @@ void PersonDetectNanodet::decodeInfer(ncnn::Mat &feats, std::vector<CenterPrior>
                                       float threshold, std::vector<std::vector<NanoDetBox>> &results)
 {
     const int numPoints = static_cast<int>(centerPriors.size());
+    const int numChannels = numClass + 4 * (regMax + 1);
+    // pnnx 导出的 out0 常为 w=锚点数、h=通道；旧版 COCO 模型多为 w=通道、h=锚点数
+    const bool channelMajor = feats.h == numChannels && feats.w >= numPoints;
+
+    auto featAt = [&](int ch, int pt) -> float {
+        return channelMajor ? feats.row(ch)[pt] : feats.row(pt)[ch];
+    };
 
     for (int idx = 0; idx < numPoints; idx++)
     {
@@ -233,36 +240,43 @@ void PersonDetectNanodet::decodeInfer(ncnn::Mat &feats, std::vector<CenterPrior>
         const int ctY = centerPriors[idx].y;
         const int stride = centerPriors[idx].stride;
 
-        const float *scores = feats.row(idx);
         float score = 0;
         int curLabel = 0;
         for (int label = 0; label < numClass; label++)
         {
-            if (scores[label] > score)
+            const float s = featAt(label, idx);
+            if (s > score)
             {
-                score = scores[label];
+                score = s;
                 curLabel = label;
             }
         }
         if (score > threshold)
         {
-            const float *bboxPred = feats.row(idx) + numClass;
-            results[curLabel].push_back(disPred2Bbox(bboxPred, curLabel, score, ctX, ctY, stride));
+            results[curLabel].push_back(
+                disPred2Bbox(feats, channelMajor, idx, curLabel, score, ctX, ctY, stride));
         }
     }
 }
 
-NanoDetBox PersonDetectNanodet::disPred2Bbox(const float *&dflDet, int label, float score, int x, int y,
-                                             int stride)
+NanoDetBox PersonDetectNanodet::disPred2Bbox(const ncnn::Mat &feats, bool channelMajor, int ptIdx,
+                                             int label, float score, int x, int y, int stride)
 {
+    auto featAt = [&](int ch) -> float {
+        return channelMajor ? feats.row(ch)[ptIdx] : feats.row(ptIdx)[ch];
+    };
+
     float ctX = x * stride;
     float ctY = y * stride;
     std::vector<float> disPred(4);
     for (int i = 0; i < 4; i++)
     {
         float dis = 0;
+        std::vector<float> raw(regMax + 1);
         std::vector<float> disAfterSm(regMax + 1);
-        activationFunctionSoftmax(dflDet + i * (regMax + 1), disAfterSm.data(), regMax + 1);
+        for (int j = 0; j < regMax + 1; j++)
+            raw[j] = featAt(numClass + i * (regMax + 1) + j);
+        activationFunctionSoftmax(raw.data(), disAfterSm.data(), regMax + 1);
         for (int j = 0; j < regMax + 1; j++)
             dis += j * disAfterSm[j];
         dis *= stride;

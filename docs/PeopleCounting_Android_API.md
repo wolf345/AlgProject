@@ -18,7 +18,7 @@
 
 | backend | 常量 | 模型文件 |
 |---------|------|----------|
-| NanoDet（默认） | `footfallEng.BACKEND_NANODET` | `nanodet-plus-m_416.param` / `.bin` |
+| NanoDet（默认） | `footfallEng.BACKEND_NANODET` | `nanodet-plus-260529.param` / `.bin`（单类 person） |
 | YoloFast | `footfallEng.BACKEND_YOLOFAST` | `person_counting_fastest_coco.param` / `.bin` |
 
 `backend` 与模型必须匹配，否则 `init` 可能失败或检测异常。
@@ -64,7 +64,7 @@ pc.release()
 ```java
 footfallEng pc = new footfallEng();
 try {
-    // 默认 NanoDet，模型为 nanodet-plus-m_416.param / .bin
+    // 默认 NanoDet，模型为 nanodet-plus-260529.param / .bin（单类 person）
     if (!pc.init(paramFile.getAbsolutePath(), binFile.getAbsolutePath())) {
         return; // 初始化失败
     }

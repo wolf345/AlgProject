@@ -7,21 +7,11 @@
 #include <string>
 #include <vector>
 
-/** COCO 80 类，与 NanoDet-Plus 默认 num_class 一致 */
-static const int PERSON_DETECT_NANODET_NUM_CLASSES = 80;
+/** 单类行人检测（与 nanodet-plus-260529 等 person-only 模型一致） */
+static const int PERSON_DETECT_NANODET_NUM_CLASSES = 1;
 static const char *const PERSON_DETECT_NANODET_CLASS_NAMES[PERSON_DETECT_NANODET_NUM_CLASSES] = {
-    "person",      "bicycle",    "car",           "motorcycle",    "airplane",     "bus",           "train",
-    "truck",       "boat",       "traffic light", "fire hydrant",  "stop sign",    "parking meter", "bench",
-    "bird",        "cat",        "dog",           "horse",         "sheep",        "cow",           "elephant",
-    "bear",        "zebra",      "giraffe",       "backpack",      "umbrella",     "handbag",       "tie",
-    "suitcase",    "frisbee",    "skis",          "snowboard",     "sports ball",  "kite",          "baseball bat",
-    "baseball glove", "skateboard", "surfboard", "tennis racket", "bottle",       "wine glass",    "cup",
-    "fork",        "knife",      "spoon",         "bowl",          "banana",       "apple",         "sandwich",
-    "orange",      "broccoli",   "carrot",        "hot dog",       "pizza",        "donut",         "cake",
-    "chair",       "couch",      "potted plant",  "bed",           "dining table", "toilet",        "tv",
-    "laptop",      "mouse",      "remote",        "keyboard",      "cell phone",   "microwave",     "oven",
-    "toaster",     "sink",       "refrigerator",  "book",          "clock",        "vase",          "scissors",
-    "teddy bear",  "hair drier", "toothbrush"};
+    "person",
+};
 
 struct NanoDetBox
 {
@@ -48,7 +38,7 @@ public:
 
     int loadModel(const char *paramPath, const char *binPath, bool useGPU = false);
 
-    /** 在原图坐标系下返回 COCO 检测结果 */
+    /** 在原图坐标系下返回 person 检测框（label 恒为 0） */
     int detection(const cv::Mat &srcImg, std::vector<NanoDetBox> &dstBoxes,
                   float score_threshold = 0.4f, float nms_threshold = 0.5f);
 
@@ -58,7 +48,7 @@ private:
 
     int inputWidth = 416;
     int inputHeight = 416;
-    int numClass = 80;
+    int numClass = PERSON_DETECT_NANODET_NUM_CLASSES;
     int regMax = 7;
     int numThreads = 4;
     std::vector<int> strides = {8, 16, 32, 64};
@@ -66,7 +56,9 @@ private:
     void preprocess(cv::Mat &image, ncnn::Mat &in);
     void decodeInfer(ncnn::Mat &feats, std::vector<CenterPrior> &centerPriors, float threshold,
                      std::vector<std::vector<NanoDetBox>> &results);
-    NanoDetBox disPred2Bbox(const float *&dflDet, int label, float score, int x, int y, int stride);
+    /** @param channelMajor true：out0 为 w=锚点数、h=通道（pnnx 导出常见布局） */
+    NanoDetBox disPred2Bbox(const ncnn::Mat &feats, bool channelMajor, int ptIdx, int label,
+                            float score, int x, int y, int stride);
     static void nms(std::vector<NanoDetBox> &inputBoxes, float nmsThreshold);
     std::vector<NanoDetBox> detectOnLetterbox(cv::Mat image, float scoreThreshold, float nmsThreshold);
 };

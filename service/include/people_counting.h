@@ -5,7 +5,7 @@
 #include <opencv2/core.hpp>
 #include <vector>
 
-/** 单个行人检测框（COCO person） */
+/** 单个行人检测框 */
 struct PeopleCountingResult
 {
     int xmin;
@@ -41,7 +41,7 @@ public:
     bool init(const char *param_path, const char *bin_path,
               PeopleCountingBackend backend = PeopleCountingBackend::NanoDet);
 
-    /** 单帧分析：返回所有 person（COCO id=0）检测框 */
+    /** 单帧分析：返回所有 person 检测框 */
     std::vector<PeopleCountingResult> analyze(const cv::Mat &frame);
 
 private:
