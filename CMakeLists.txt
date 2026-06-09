@@ -20,7 +20,27 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -O3 -fexceptions -frtti")
 #     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${OpenMP_EXE_LINKER_FLAGS}")
 # endif()
 
-option(BUILD_FOR_ANDROID "Build for Android platform" OFF)
+option(BUILD_FOR_ANDROID "Build for Android platform" ON)
+
+# 统一产物目录：可执行文件 bin/<模块>/，动态库 lib/
+set(ALG_BIN_ROOT ${CMAKE_BINARY_DIR}/bin)
+set(ALG_LIB_DIR ${CMAKE_BINARY_DIR}/lib)
+file(MAKE_DIRECTORY ${ALG_LIB_DIR})
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${ALG_LIB_DIR})
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${ALG_LIB_DIR})
+list(APPEND CMAKE_BUILD_RPATH ${ALG_LIB_DIR})
+
+function(alg_set_demo_bin target subdir)
+    set_target_properties(${target} PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${ALG_BIN_ROOT}/${subdir}
+        BUILD_RPATH "\$ORIGIN/../../lib"
+        INSTALL_RPATH "\$ORIGIN/../../lib"
+    )
+    target_compile_definitions(${target} PRIVATE
+        ALG_MODELS_DIR="${CMAKE_SOURCE_DIR}/models"
+        ALG_DEMO_DATASET_DIR="${CMAKE_SOURCE_DIR}/demo_dataset"
+    )
+endfunction()
 
 if(BUILD_FOR_ANDROID)
     message(STATUS "==> Build for Android")
@@ -121,6 +141,9 @@ if(BUILD_FOR_ANDROID)
     add_library(pose_detector_api SHARED
         #pose
         src/jitterfilter.cpp
+        src/frame_diff.cpp
+        src/robust_scene_change.cpp
+        src/scene_change_api.cpp
         src/person_detetct_rtm.cpp
         src/person_pose_rtm.cpp
         src/pose_detect_api.cpp
@@ -139,13 +162,25 @@ if(BUILD_FOR_ANDROID)
     add_library(people_counting_api SHARED
         src/person_detect_yolofast.cpp
         src/person_detect_nanodet.cpp
+        src/robust_scene_change.cpp
+        src/scene_change_api.cpp
         service/src/people_counting.cpp
         service/src/people_counting_jni.cpp
+    )
+    add_library(face_detect_api SHARED
+        src/face_detect_scrfd.cpp
+        src/face_landmark_2d106.cpp
+        src/face_landmark_3d68.cpp
+        src/face_recognize_mbf.cpp
+        src/face_genderage.cpp
     )
 else()
     add_library(pose_detector_api SHARED
         #pose
         src/jitterfilter.cpp
+        src/frame_diff.cpp
+        src/robust_scene_change.cpp
+        src/scene_change_api.cpp
         src/person_detetct_rtm.cpp
         src/person_pose_rtm.cpp
         src/pose_detect_api.cpp
@@ -163,7 +198,16 @@ else()
     add_library(people_counting_api SHARED
         src/person_detect_yolofast.cpp
         src/person_detect_nanodet.cpp
+        src/robust_scene_change.cpp
+        src/scene_change_api.cpp
         service/src/people_counting.cpp
+    )
+    add_library(face_detect_api SHARED
+        src/face_detect_scrfd.cpp
+        src/face_landmark_2d106.cpp
+        src/face_landmark_3d68.cpp
+        src/face_recognize_mbf.cpp
+        src/face_genderage.cpp
     )
 endif()
 
@@ -186,6 +230,12 @@ if(NOT BUILD_FOR_ANDROID)
         ${EXTRA_LIBS}
         OpenMP::OpenMP_CXX
     )
+    target_link_libraries(face_detect_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+        OpenMP::OpenMP_CXX
+    )
 else()
     target_link_libraries(pose_detector_api
         PRIVATE
@@ -194,6 +244,11 @@ else()
     )
     #人流量分析api
     target_link_libraries(people_counting_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+    )
+    target_link_libraries(face_detect_api
         PRIVATE
         ${OpenCV_LIBRARIES}
         ${EXTRA_LIBS}
@@ -215,8 +270,9 @@ if(BUILD_FOR_ANDROID)
 else()
     # 只编译姿态检测相关demo
     add_executable(pose_main
-        workspace/pose_main.cpp
+        workspace/pose/pose_main.cpp
     )
+    alg_set_demo_bin(pose_main pose)
     target_link_libraries(pose_main
         PRIVATE
         pose_detector_api
@@ -227,13 +283,110 @@ else()
 
 
     add_executable(people_counting_main
-        workspace/people_counting_main.cpp
+        workspace/people_counting/people_counting_main.cpp
     )
+    alg_set_demo_bin(people_counting_main people_counting)
     target_link_libraries(people_counting_main
         PRIVATE
         people_counting_api
         ${OpenCV_LIBRARIES}
         ncnn
+    )
+
+    add_executable(frame_diff_main
+        workspace/scene/frame_diff_main.cpp
+    )
+    alg_set_demo_bin(frame_diff_main scene)
+    target_link_libraries(frame_diff_main
+        PRIVATE
+        pose_detector_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    # add_executable(robust_scene_change_main
+    #     workspace/scene/robust_scene_change_main.cpp
+    # )
+    # alg_set_demo_bin(robust_scene_change_main scene)
+    # target_link_libraries(robust_scene_change_main
+    #     PRIVATE
+    #     pose_detector_api
+    #     ${OpenCV_LIBRARIES}
+    #     ncnn
+    #     OpenMP::OpenMP_CXX
+    # )
+
+    add_executable(scene_similarity_test
+        workspace/scene/scene_similarity_test.cpp
+    )
+    alg_set_demo_bin(scene_similarity_test scene)
+    target_link_libraries(scene_similarity_test
+        PRIVATE
+        people_counting_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(face_detect_main
+        workspace/face/face_detect_main.cpp
+    )
+    alg_set_demo_bin(face_detect_main face)
+    target_link_libraries(face_detect_main
+        PRIVATE
+        face_detect_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(face_landmark_main
+        workspace/face/face_landmark_main.cpp
+    )
+    alg_set_demo_bin(face_landmark_main face)
+    target_link_libraries(face_landmark_main
+        PRIVATE
+        face_detect_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(face_landmark_3d68_main
+        workspace/face/face_landmark_3d68_main.cpp
+    )
+    alg_set_demo_bin(face_landmark_3d68_main face)
+    target_link_libraries(face_landmark_3d68_main
+        PRIVATE
+        face_detect_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(face_recognize_main
+        workspace/face/face_recognize_main.cpp
+    )
+    alg_set_demo_bin(face_recognize_main face)
+    target_link_libraries(face_recognize_main
+        PRIVATE
+        face_detect_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(face_genderage_main
+        workspace/face/face_genderage_main.cpp
+    )
+    alg_set_demo_bin(face_genderage_main face)
+    target_link_libraries(face_genderage_main
+        PRIVATE
+        face_detect_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
     )
 
 endif()
@@ -310,6 +463,32 @@ else()
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
         ${OUTPUT_DIR_PEOPLE_COUNTING}
+    )
+endif()
+
+set(OUTPUT_DIR_FACE_DETECT ${CMAKE_BINARY_DIR}/output_face_detect_${ALG_OUTPUT_SUFFIX})
+file(MAKE_DIRECTORY ${OUTPUT_DIR_FACE_DETECT})
+
+add_custom_command(TARGET face_detect_api POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:face_detect_api> ${OUTPUT_DIR_FACE_DETECT}
+)
+
+if(BUILD_FOR_ANDROID)
+    add_custom_command(TARGET face_detect_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib/*.a
+        ${OUTPUT_DIR_FACE_DETECT}
+    )
+    add_custom_command(TARGET face_detect_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencv-mobile-4.11.0-android/sdk/native/staticlibs/armeabi-v7a/*.a
+        ${OUTPUT_DIR_FACE_DETECT}
+    )
+else()
+    add_custom_command(TARGET face_detect_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
+        ${OUTPUT_DIR_FACE_DETECT}
     )
 endif()
 # 可选：拷贝 demo、demo_api 可执行文件

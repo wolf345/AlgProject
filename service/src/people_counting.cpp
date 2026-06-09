@@ -1,7 +1,13 @@
+/**
+ * @file people_counting.cpp
+ * @brief PeopleCounting 实现：ncnn 人体检测 + SceneChangeAPI 帧差转发
+ */
+
 #include "people_counting.h"
 
 #include "person_detect_nanodet.h"
 #include "person_detect_yolofast.h"
+#include "scene_change_api.h"
 
 struct PeopleCounting::Impl
 {
@@ -9,6 +15,7 @@ struct PeopleCounting::Impl
     PeopleCountingBackend backend = PeopleCountingBackend::NanoDet;
     PersonDetectYolofast yolo;
     PersonDetectNanodet nanodet;
+    SceneChangeAPI scene_gate; ///< 帧差，无状态（similarity 不缓存帧）
 };
 
 PeopleCounting::PeopleCounting() : impl_(std::make_unique<Impl>()) {}
@@ -36,6 +43,18 @@ bool PeopleCounting::init(const char *param_path, const char *bin_path, PeopleCo
     return impl_->model_ready;
 }
 
+float PeopleCounting::similarity(const cv::Mat &current, const cv::Mat &previous)
+{
+    return impl_->scene_gate.similarity(current, previous);
+}
+
+// bool PeopleCounting::compareScene(const cv::Mat &current, const cv::Mat &previous, float &threshold)
+// {
+//     const float gate = threshold;
+//     threshold = similarity(current, previous);
+//     return threshold >= gate;
+// }
+
 std::vector<PeopleCountingResult> PeopleCounting::analyze(const cv::Mat &frame)
 {
     std::vector<PeopleCountingResult> results;
@@ -45,11 +64,15 @@ std::vector<PeopleCountingResult> PeopleCounting::analyze(const cv::Mat &frame)
     if (impl_->backend == PeopleCountingBackend::NanoDet)
     {
         std::vector<NanoDetBox> boxes;
+        /*
+         * 0.4f: 置信度阈值
+         * 0.5f: NMS 阈值
+        */
         impl_->nanodet.detection(frame, boxes, 0.4f, 0.5f);
 
         for (const auto &box : boxes)
         {
-            if (box.label != 0)
+            if (box.label != 0) // 0 = person
                 continue;
 
             PeopleCountingResult r{};
@@ -68,7 +91,7 @@ std::vector<PeopleCountingResult> PeopleCounting::analyze(const cv::Mat &frame)
 
         for (const auto &box : boxes)
         {
-            if (box.cate != 0)
+            if (box.cate != 0) // 0 = person
                 continue;
 
             PeopleCountingResult r{};
