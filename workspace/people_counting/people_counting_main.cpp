@@ -1,3 +1,29 @@
+/**
+ * @file people_counting_main.cpp
+ * @brief 人体检测批量标注 PC 端测试
+ *
+ * 功能：
+ *   - 批量检测图片中的人体，输出 VOC 格式 XML 预标注
+ *   - 支持 NanoDet（默认）和 YOLO-Fastest 两种后端
+ *   - 支持 --resume 断点续跑
+ *
+ * 模型：
+ *   nanodet（默认）: nanodet-plus-260529-op
+ *   yolofast: person_counting_fastest_coco
+ *
+ * 编译：make -j people_counting_main
+ *
+ * 用法：
+ *   ./people_counting_main <图片或文件夹> [--resume] [yolofast|nanodet] [输出根目录]
+ *
+ * 输出（result/run_<时间戳>/，run_active 为符号链接）：
+ *   with_target/xml/    — 有人的 VOC 标注
+ *   without_target/xml/ — 无人的空标注
+ *   processed.txt       — 断点续跑清单
+ *
+ * 快捷脚本：scripts/people_counting/test_people_counting.sh
+ */
+
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE
 #endif
@@ -28,6 +54,9 @@
 #include <opencv2/imgproc.hpp>
 
 namespace {
+
+/** 批量跑大数据集时关闭，避免写 vis 图导致磁盘 I/O 过高 */
+constexpr bool kSaveImages = 1;
 
 bool isDirectory(const std::string &path)
 {
@@ -542,27 +571,19 @@ bool writeEmptyVocXml(const std::string &xml_path, const std::string &image_file
 
 } // namespace
 
-/**
- * 在 build 目录运行:
- *   ./people_counting_main <图片或文件夹>              # 默认 NanoDet，结果写入 result/run_时间戳/
- *   ./people_counting_main <图片或文件夹> yolofast
- *   ./people_counting_main <图片或文件夹> nanodet out   # 指定输出根目录
- *   ./people_counting_main <图片或文件夹> --resume out  # 断点续跑（复用 run_active 或最新 run_*）
- */
 int main(int argc, char **argv)
 {
     if (argc < 2)
     {
         std::cerr << "用法: " << argv[0] << " <输入图片或文件夹> [--resume] [yolofast|nanodet] [输出根目录]\n"
                   << "  文件夹会递归扫描子目录中的 jpg/png/bmp/webp\n"
-                  << "  --resume  断点续跑：跳过 processed.txt 中已处理项及已有输出文件\n"
-                  << "  nanodet  模型（默认）: models/nanodet-plus-260529-op.param(.bin)，单类 person\n"
-                  << "  yolofast 模型: models/person_counting_fastest_coco.param(.bin)\n"
-                  << "  每次新任务在输出根目录下创建 run_时间戳/，并链接 run_active 便于续跑\n"
-                  << "    with_target/vis/   有目标物可视化图\n"
-                  << "    with_target/xml/   有目标物 VOC 预标注\n"
-                  << "    without_target/img/ 无目标物原图（与 xml 同名配对）\n"
-                  << "    without_target/xml/ 无目标物空 object VOC（训练负样本用）\n"
+                  << "  --resume  断点续跑：跳过 processed.txt 中已处理项\n"
+                  << "  nanodet  模型（默认）: models/people_counting/nanodet-plus-260529-op.param(.bin)，单类 person\n"
+                  << "  yolofast 模型: models/people_counting/person_counting_fastest_coco.param(.bin)\n"
+                  << "  每次新任务在输出根目录下创建 run_时间戳/，run_active 为指向它的链接\n"
+                  << "    with_target/xml/    有目标物 VOC 预标注\n"
+                  << "    without_target/xml/ 无目标物空 object VOC\n"
+                  << "    processed.txt       断点续跑清单\n"
                   << "  输出根目录默认: result/\n";
         return 1;
     }
@@ -583,7 +604,7 @@ int main(int argc, char **argv)
             output_root = arg;
     }
 
-    const std::string model_dir = std::string(ALG_MODELS_DIR) + "/";
+    const std::string model_dir = std::string(ALG_MODELS_DIR) + "/people_counting/";
     std::string param_path;
     std::string bin_path;
     if (backend == PeopleCountingBackend::NanoDet)
@@ -643,16 +664,12 @@ int main(int argc, char **argv)
 
     const std::string dir_with_target = run_dir + "/with_target";
     const std::string dir_without_target = run_dir + "/without_target";
-    const std::string dir_with_vis = dir_with_target + "/vis";
     const std::string dir_with_xml = dir_with_target + "/xml";
-    const std::string dir_without_img = dir_without_target + "/img";
     const std::string dir_without_xml = dir_without_target + "/xml";
     ensureDirectory(run_dir.c_str());
     ensureDirectory(dir_with_target.c_str());
     ensureDirectory(dir_without_target.c_str());
-    ensureDirectory(dir_with_vis.c_str());
     ensureDirectory(dir_with_xml.c_str());
-    ensureDirectory(dir_without_img.c_str());
     ensureDirectory(dir_without_xml.c_str());
 
     std::unordered_set<std::string> processed_set = loadProcessedSet(run_dir);
@@ -713,24 +730,28 @@ int main(int argc, char **argv)
         bool ok = false;
         if (has_target)
         {
-            const std::string out_vis_path = dir_with_vis + "/" + rel_stem + "_vis.jpg";
             const std::string out_xml_path = dir_with_xml + "/" + rel_stem + ".xml";
-            ensureParentDirs(out_vis_path);
             ensureParentDirs(out_xml_path);
 
-            cv::Mat vis = frame.clone();
-            for (const auto &result : results)
+            ok = true;
+            if (kSaveImages)
             {
-                cv::rectangle(vis, cv::Point(result.xmin, result.ymin),
-                              cv::Point(result.xmax, result.ymax), cv::Scalar(0, 255, 0), 2);
-                cv::putText(vis, std::to_string(result.score), cv::Point(result.xmin, result.ymin),
-                            cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0, 255, 0), 2);
+                const std::string out_vis_path = dir_with_target + "/vis/" + rel_stem + "_vis.jpg";
+                ensureParentDirs(out_vis_path);
+                cv::Mat vis = frame.clone();
+                for (const auto &result : results)
+                {
+                    cv::rectangle(vis, cv::Point(result.xmin, result.ymin),
+                                  cv::Point(result.xmax, result.ymax), cv::Scalar(0, 255, 0), 2);
+                    cv::putText(vis, std::to_string(result.score), cv::Point(result.xmin, result.ymin),
+                                cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0, 255, 0), 2);
+                }
+                ok = cv::imwrite(out_vis_path, vis);
             }
-            ok = cv::imwrite(out_vis_path, vis);
             ok = ok && writeVocXmlWithObjects(out_xml_path, "with_target", image_filename, image_path,
                                               frame.cols, frame.rows, depth, results);
             if (!ok)
-                std::cerr << "\n保存失败: " << out_vis_path << " / " << out_xml_path << std::endl;
+                std::cerr << "\n保存失败: " << out_xml_path << std::endl;
         }
         else
         {

@@ -1,3 +1,34 @@
+/**
+ * @file pose_main.cpp
+ * @brief 人体检测 + RTMPose 姿态估计 PC 端 demo
+ *
+ * 功能：多种模式下的单图 / 视频 / 摄像头姿态估计与可视化
+ *
+ * 模型：person-det-nano + person-pose-t
+ *
+ * 编译：make -j pose_main
+ *
+ * 用法：
+ *   ./pose_main <mode> <path> [output_path]
+ *
+ * 常用 mode：
+ *   1  — 单张图片 demo
+ *   2  — 视频全帧姿态（需 output_path）
+ *   3  — 视频主目标姿态
+ *   7  — 视频多目标 topN 选取
+ *   8  — 视频多目标无延时版
+ *   9  — 视频多目标 + 运动检测
+ *   10 — 摄像头或视频实时预览（path 为摄像头 ID 或视频路径）
+ *
+ * 示例：
+ *   ./pose_main 1 demo_dataset/pose/sample.jpg
+ *   ./pose_main 2 input.mp4 output.mp4
+ *   ./pose_main 10 0
+ *
+ * 快捷脚本：scripts/pose/test_pose.sh
+ * 详细说明：docs/README_multi_target.md、docs/README_no_delay_solution.md
+ */
+
 #include <opencv2/core/core.hpp>
 #include <opencv2/highgui/highgui.hpp>
 #include <opencv2/imgproc/imgproc.hpp>
@@ -2512,13 +2543,33 @@ int main(int argc, char **argv)
 {
     if (argc != 3 && argc != 4)
     {
-        fprintf(stderr, "usage: %s [mode] [path] [output_path]. \n For webcam mode=0, path is cam id; \n For image demo, mode=1, path=xxx/xxx/*.jpg;\n For video demo, mode=2, path=input_video.mp4, output_path=output_video.mp4\n", argv[0]);
+        fprintf(stderr,
+                "用法: %s <mode> <path> [output_path]\n"
+                "\n"
+                "  mode  功能说明                          path              output_path\n"
+                "  ----  --------------------------------  ----------------  ----------------\n"
+                "  0     摄像头（当前未启用）               摄像头 ID         —\n"
+                "  1     单张图片 demo                      图片路径          —\n"
+                "  2     视频全帧姿态                       输入视频          输出视频\n"
+                "  3     视频主目标姿态                     输入视频          输出视频\n"
+                "  4     视频全部目标姿态                   输入视频          输出视频\n"
+                "  5     视频固定参考点主目标               输入视频          输出视频\n"
+                "  7     视频多目标 topN 选取               输入视频          输出视频\n"
+                "  8     视频多目标无延时版                 输入视频          输出视频\n"
+                "  9     视频多目标 + 运动检测              输入视频          输出视频\n"
+                "  10    摄像头或视频实时预览               摄像头ID/视频路径 —\n"
+                "\n"
+                "示例:\n"
+                "  %s 1 demo_dataset/pose/sample.jpg\n"
+                "  %s 2 input.mp4 output.mp4\n"
+                "  %s 10 0\n",
+                argv[0], argv[0], argv[0], argv[0]);
         return -1;
     }
     PoseDetectAPI pose_api;
     pose_api.set_use_gpu(true);
-    pose_api.init(ALG_MODELS_DIR "/person-det-nano.param", ALG_MODELS_DIR "/person-det-nano.bin",
-                  ALG_MODELS_DIR "/person-pose-t.param", ALG_MODELS_DIR "/person-pose-t.bin");
+    pose_api.init(ALG_MODELS_DIR "/pose/person-det-nano.param", ALG_MODELS_DIR "/pose/person-det-nano.bin",
+                  ALG_MODELS_DIR "/pose/person-pose-t.param", ALG_MODELS_DIR "/pose/person-pose-t.bin");
     
     // 设置跟踪参数（可选）
     //pose_api.set_track_buffer(70);  // 增加跟踪缓冲区大小

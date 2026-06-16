@@ -1,3 +1,19 @@
+/**
+ * @file yolo_fastest_main.cpp
+ * @brief YOLO-Fastestv2 单图人体检测 demo（未接入 CMake）
+ *
+ * 功能：对单张图片做人/目标检测，画框保存
+ *
+ * 模型：models/yolo-fastestv2-opt.param / .bin
+ *
+ * 用法：
+ *   ./yolo_fastest_main <输入图片> [输出图片路径]
+ *
+ * 输出：默认 person_detect_yolofast_output.png
+ *
+ * 注意：需在 CMakeLists.txt 中手动添加编译目标后方可使用
+ */
+
 #include <cstdio>
 #include <iostream>
 

@@ -1,5 +1,5 @@
 # 最低 CMake 版本要求
-cmake_minimum_required(VERSION 3.4.1)
+cmake_minimum_required(VERSION 3.5)
 
 # 设置 C++ 标准为 C++17
 set(CMAKE_CXX_STANDARD 14)
@@ -21,6 +21,16 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -O3 -fexceptions -frtti")
 # endif()
 
 option(BUILD_FOR_ANDROID "Build for Android platform" ON)
+option(ALG_RTMO_MNN "Build RTMO MNN backend (rtmo_mnn_main)" ON)
+if(BUILD_FOR_ANDROID)
+    option(ALG_RTMO_MNN_GPU "Use MNN Vulkan GPU on Android" ON)
+else()
+    option(ALG_RTMO_MNN_GPU "Use MNN OpenCL GPU (PC only)" ON)
+endif()
+
+set(ALG_RTMO_MNN_READY OFF)
+set(ALG_RTMO_MNN_SRC "")
+set(ALG_RTMO_MNN_LINK_LIBS "")
 
 # 统一产物目录：可执行文件 bin/<模块>/，动态库 lib/
 set(ALG_BIN_ROOT ${CMAKE_BINARY_DIR}/bin)
@@ -47,11 +57,60 @@ if(BUILD_FOR_ANDROID)
     set(OpenCV_DIR "${CMAKE_SOURCE_DIR}/3rdparty/opencv-mobile-4.11.0-android/sdk/native/jni/armeabi-v7a")
     set(NCNN_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/include/ncnn")
     set(NCNN_LIB_DIR "${CMAKE_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib")
+    if(ALG_RTMO_MNN)
+        set(MNN_ANDROID_ABI "armeabi-v7a")
+        set(MNN_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/3rdparty/MNN/include")
+        set(MNN_LIB_DIR "${CMAKE_SOURCE_DIR}/3rdparty/mnn_android/${MNN_ANDROID_ABI}")
+        if(EXISTS "${MNN_LIB_DIR}/libMNN.so")
+            set(ALG_RTMO_MNN_READY ON)
+            list(APPEND ALG_RTMO_MNN_LINK_LIBS
+                "${MNN_LIB_DIR}/libMNN.so"
+                "${MNN_LIB_DIR}/libMNN_Express.so"
+            )
+            if(ALG_RTMO_MNN_GPU AND EXISTS "${MNN_LIB_DIR}/libMNN_Vulkan.so")
+                list(APPEND ALG_RTMO_MNN_LINK_LIBS "${MNN_LIB_DIR}/libMNN_Vulkan.so")
+                message(STATUS "RTMO MNN Android GPU: Vulkan")
+            else()
+                message(STATUS "RTMO MNN Android GPU: CPU (no libMNN_Vulkan.so or ALG_RTMO_MNN_GPU=OFF)")
+            endif()
+        else()
+            message(WARNING "MNN Android not built at ${MNN_LIB_DIR}; run scripts/build/build_mnn_android.sh")
+        endif()
+    endif()
 else()
     message(STATUS "==> Build for x86/PC")
     set(OpenCV_DIR "${CMAKE_SOURCE_DIR}/3rdparty/opencv_x86/lib/cmake/opencv4")
     set(NCNN_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/3rdparty/ncnn_x86/include/ncnn")
     set(NCNN_LIB_DIR "${CMAKE_SOURCE_DIR}/3rdparty/ncnn_x86/lib")
+    if(ALG_RTMO_MNN)
+        set(MNN_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/3rdparty/MNN/include")
+        set(MNN_LIB_DIR "${CMAKE_SOURCE_DIR}/3rdparty/mnn_x86/build")
+        if(EXISTS "${MNN_LIB_DIR}/libMNN.so")
+            set(ALG_RTMO_MNN_READY ON)
+            set(MNN_EXPRESS_LIB "${MNN_LIB_DIR}/express/libMNN_Express.so")
+            list(APPEND ALG_RTMO_MNN_LINK_LIBS
+                "${MNN_LIB_DIR}/libMNN.so"
+                "${MNN_EXPRESS_LIB}"
+            )
+            if(ALG_RTMO_MNN_GPU)
+                find_package(OpenCL QUIET)
+                if(OpenCL_FOUND)
+                    list(APPEND ALG_RTMO_MNN_LINK_LIBS OpenCL::OpenCL)
+                    message(STATUS "RTMO MNN GPU: OpenCL enabled")
+                else()
+                    message(WARNING "OpenCL not found; set -DALG_RTMO_MNN_GPU=OFF for CPU")
+                endif()
+            else()
+                message(STATUS "RTMO MNN GPU: disabled (CPU)")
+            endif()
+        else()
+            message(WARNING "MNN not built at ${MNN_LIB_DIR}; run scripts/build/build_mnn_x86.sh")
+        endif()
+    endif()
+endif()
+
+if(ALG_RTMO_MNN AND ALG_RTMO_MNN_READY AND NOT BUILD_FOR_ANDROID)
+    set(ALG_RTMO_MNN_SRC src/pose/person_rtmo_mnn.cpp)
 endif()
 
 find_package(OpenCV REQUIRED)
@@ -92,6 +151,12 @@ message(${NCNN_LIB_DIR})
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/common
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/face
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/hand
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/person_detect
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/pose
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/scene
     ${CMAKE_CURRENT_SOURCE_DIR}/service/include
     ${CMAKE_CURRENT_SOURCE_DIR}/bytetrack/include
     ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/eigen-3.3.8
@@ -140,17 +205,20 @@ endif()
 if(BUILD_FOR_ANDROID)
     add_library(pose_detector_api SHARED
         #pose
-        src/jitterfilter.cpp
-        src/frame_diff.cpp
-        src/robust_scene_change.cpp
-        src/scene_change_api.cpp
-        src/person_detetct_rtm.cpp
-        src/person_pose_rtm.cpp
-        src/pose_detect_api.cpp
-        src/person_detect_yolofast.cpp
-        src/person_detect_nanodet.cpp
+        src/pose/jitterfilter.cpp
+        src/scene/frame_diff.cpp
+        src/scene/robust_scene_change.cpp
+        src/scene/scene_change_api.cpp
+        src/pose/person_detetct_rtm.cpp
+        src/pose/person_pose_rtm.cpp
+        src/pose/person_rtmo.cpp
+        src/pose/rtmo_postprocess.cpp
+        ${ALG_RTMO_MNN_SRC}
+        src/pose/pose_detect_api.cpp
+        src/person_detect/person_detect_yolofast.cpp
+        src/person_detect/person_detect_nanodet.cpp
         service/src/people_counting.cpp
-        src/pose_detect_jni.cpp
+        src/pose/pose_detect_jni.cpp
         #bytetrack
         # bytetrack/src/BYTETracker.cpp
         # bytetrack/src/STrack.cpp
@@ -160,32 +228,54 @@ if(BUILD_FOR_ANDROID)
     )
     #人流量分析api
     add_library(people_counting_api SHARED
-        src/person_detect_yolofast.cpp
-        src/person_detect_nanodet.cpp
-        src/robust_scene_change.cpp
-        src/scene_change_api.cpp
+        src/person_detect/person_detect_yolofast.cpp
+        src/person_detect/person_detect_nanodet.cpp
+        src/scene/robust_scene_change.cpp
+        src/scene/scene_change_api.cpp
         service/src/people_counting.cpp
         service/src/people_counting_jni.cpp
     )
     add_library(face_detect_api SHARED
-        src/face_detect_scrfd.cpp
-        src/face_landmark_2d106.cpp
-        src/face_landmark_3d68.cpp
-        src/face_recognize_mbf.cpp
-        src/face_genderage.cpp
+        src/face/face_detect_scrfd.cpp
+        src/face/face_landmark_2d106.cpp
+        src/face/face_landmark_3d68.cpp
+        src/face/face_recognize_mbf.cpp
+        src/face/face_genderage.cpp
     )
+    if(ALG_RTMO_MNN AND ALG_RTMO_MNN_READY)
+        add_library(rtmo_mnn_api SHARED
+            src/pose/rtmo_mnn_api.cpp
+            src/pose/rtmo_mnn_jni.cpp
+            src/pose/person_rtmo_mnn.cpp
+            src/pose/rtmo_postprocess.cpp
+        )
+        target_include_directories(rtmo_mnn_api PRIVATE ${MNN_INCLUDE_DIR})
+        if(ALG_RTMO_MNN_GPU AND EXISTS "${MNN_LIB_DIR}/libMNN_Vulkan.so")
+            target_compile_definitions(rtmo_mnn_api PRIVATE MNN_USE_VULKAN)
+        endif()
+        target_link_libraries(rtmo_mnn_api
+            PRIVATE
+            ${OpenCV_LIBRARIES}
+            ${EXTRA_LIBS}
+            ${ALG_RTMO_MNN_LINK_LIBS}
+        )
+        message(STATUS "RTMO MNN Android API: rtmo_mnn_api")
+    endif()
 else()
     add_library(pose_detector_api SHARED
         #pose
-        src/jitterfilter.cpp
-        src/frame_diff.cpp
-        src/robust_scene_change.cpp
-        src/scene_change_api.cpp
-        src/person_detetct_rtm.cpp
-        src/person_pose_rtm.cpp
-        src/pose_detect_api.cpp
-        src/person_detect_yolofast.cpp
-        src/person_detect_nanodet.cpp
+        src/pose/jitterfilter.cpp
+        src/scene/frame_diff.cpp
+        src/scene/robust_scene_change.cpp
+        src/scene/scene_change_api.cpp
+        src/pose/person_detetct_rtm.cpp
+        src/pose/person_pose_rtm.cpp
+        src/pose/person_rtmo.cpp
+        src/pose/rtmo_postprocess.cpp
+        ${ALG_RTMO_MNN_SRC}
+        src/pose/pose_detect_api.cpp
+        src/person_detect/person_detect_yolofast.cpp
+        src/person_detect/person_detect_nanodet.cpp
         service/src/people_counting.cpp
         #不包含pose_detect_jni.cpp
         #bytetrack
@@ -196,18 +286,18 @@ else()
         # bytetrack/src/utils.cpp
     )
     add_library(people_counting_api SHARED
-        src/person_detect_yolofast.cpp
-        src/person_detect_nanodet.cpp
-        src/robust_scene_change.cpp
-        src/scene_change_api.cpp
+        src/person_detect/person_detect_yolofast.cpp
+        src/person_detect/person_detect_nanodet.cpp
+        src/scene/robust_scene_change.cpp
+        src/scene/scene_change_api.cpp
         service/src/people_counting.cpp
     )
     add_library(face_detect_api SHARED
-        src/face_detect_scrfd.cpp
-        src/face_landmark_2d106.cpp
-        src/face_landmark_3d68.cpp
-        src/face_recognize_mbf.cpp
-        src/face_genderage.cpp
+        src/face/face_detect_scrfd.cpp
+        src/face/face_landmark_2d106.cpp
+        src/face/face_landmark_3d68.cpp
+        src/face/face_recognize_mbf.cpp
+        src/face/face_genderage.cpp
     )
 endif()
 
@@ -258,9 +348,9 @@ endif()
 if(BUILD_FOR_ANDROID)
     # 只编译 hand_detector_api
     # add_library(hand_detector_api SHARED
-    #     src/hand_detect.cpp
-    #     src/hand_detector_api.cpp
-    #     src/hand_detector_jni.cpp
+    #     src/hand/hand_detect.cpp
+    #     src/hand/hand_detector_api.cpp
+    #     src/hand/hand_detector_jni.cpp
     # )
     # target_link_libraries(hand_detector_api
     #     PRIVATE
@@ -280,6 +370,39 @@ else()
         ncnn
         # 其他PC需要的库
     )
+
+    add_executable(rtmo_main
+        workspace/pose/rtmo_main.cpp
+    )
+    alg_set_demo_bin(rtmo_main pose)
+    target_link_libraries(rtmo_main
+        PRIVATE
+        pose_detector_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+    )
+
+    if(ALG_RTMO_MNN AND ALG_RTMO_MNN_READY)
+        target_include_directories(pose_detector_api PRIVATE ${MNN_INCLUDE_DIR})
+        target_link_libraries(pose_detector_api PRIVATE ${ALG_RTMO_MNN_LINK_LIBS})
+        if(ALG_RTMO_MNN_GPU)
+            target_compile_definitions(pose_detector_api PRIVATE MNN_USE_OPENCL)
+        endif()
+        add_executable(rtmo_mnn_main
+            workspace/pose/rtmo_mnn_main.cpp
+        )
+        alg_set_demo_bin(rtmo_mnn_main pose)
+        if(ALG_RTMO_MNN_GPU)
+            target_compile_definitions(rtmo_mnn_main PRIVATE ALG_RTMO_MNN_USE_GPU=1)
+        endif()
+        target_link_libraries(rtmo_mnn_main
+            PRIVATE
+            pose_detector_api
+            ${OpenCV_LIBRARIES}
+            ${ALG_RTMO_MNN_LINK_LIBS}
+        )
+        message(STATUS "RTMO MNN demo: rtmo_mnn_main")
+    endif()
 
 
     add_executable(people_counting_main
@@ -324,6 +447,30 @@ else()
     target_link_libraries(scene_similarity_test
         PRIVATE
         people_counting_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(scene_dedup_main
+        workspace/scene/scene_dedup_main.cpp
+    )
+    alg_set_demo_bin(scene_dedup_main scene)
+    target_link_libraries(scene_dedup_main
+        PRIVATE
+        pose_detector_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(scene_pairwise_main
+        workspace/scene/scene_pairwise_main.cpp
+    )
+    alg_set_demo_bin(scene_pairwise_main scene)
+    target_link_libraries(scene_pairwise_main
+        PRIVATE
+        pose_detector_api
         ${OpenCV_LIBRARIES}
         ncnn
         OpenMP::OpenMP_CXX
@@ -490,6 +637,22 @@ else()
         ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
         ${OUTPUT_DIR_FACE_DETECT}
     )
+endif()
+
+set(OUTPUT_DIR_RTMO_MNN ${CMAKE_BINARY_DIR}/output_rtmo_mnn_${ALG_OUTPUT_SUFFIX})
+file(MAKE_DIRECTORY ${OUTPUT_DIR_RTMO_MNN})
+
+if(BUILD_FOR_ANDROID AND ALG_RTMO_MNN AND ALG_RTMO_MNN_READY)
+    add_custom_command(TARGET rtmo_mnn_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:rtmo_mnn_api> ${OUTPUT_DIR_RTMO_MNN}
+    )
+    foreach(_mnn_lib IN LISTS ALG_RTMO_MNN_LINK_LIBS)
+        if(_mnn_lib MATCHES "\\.so$")
+            add_custom_command(TARGET rtmo_mnn_api POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_mnn_lib} ${OUTPUT_DIR_RTMO_MNN}
+            )
+        endif()
+    endforeach()
 endif()
 # 可选：拷贝 demo、demo_api 可执行文件
 # add_custom_command(TARGET demo POST_BUILD

@@ -1,3 +1,21 @@
+/**
+ * @file face_landmark_3d68_main.cpp
+ * @brief 人脸检测 + 68 点 3D 关键点 / 姿态 PC 端测试
+ *
+ * 功能：检测人脸，预测 68 点 3D 关键点及 pitch/yaw/roll，保存可视化图
+ *
+ * 模型：det_500m-opt + 1k3d68-opt
+ *
+ * 编译：make -j face_landmark_3d68_main
+ *
+ * 用法：
+ *   ./face_landmark_3d68_main <图片或文件夹> [输出目录]
+ *
+ * 输出：<输出目录>/run_<时间戳>/ 下保存 jpg，默认 result_face_3d68/
+ *
+ * 快捷脚本：scripts/face/test_face_landmark_3d68.sh
+ */
+
 #include "face_detect_scrfd.h"
 #include "face_landmark_3d68.h"
 
@@ -71,17 +89,13 @@ std::string basenameNoExt(const std::string &path)
 
 } // namespace
 
-/**
- * 检测 + 68 点 3D 关键点 + 头部姿态可视化
- *   ./face_landmark_3d68_main <图片或文件夹> [输出目录]
- */
 int main(int argc, char **argv)
 {
     if (argc < 2)
     {
         std::cerr << "用法: " << argv[0] << " <输入图片或文件夹> [输出目录]\n"
-                  << "  检测模型: models/det_500m-opt.param(.bin)\n"
-                  << "  3D关键点: models/1k3d68-opt.param(.bin)\n"
+                  << "  检测模型: models/face/det_500m-opt.param(.bin)\n"
+                  << "  3D关键点: models/face/1k3d68-opt.param(.bin)\n"
                   << "  输出目录默认: result_face_3d68/\n";
         return 1;
     }
@@ -91,7 +105,7 @@ int main(int argc, char **argv)
 
     const int64_t det_load_start = cv::getTickCount();
     FaceDetectScrfd detector;
-    if (detector.loadModel(ALG_MODELS_DIR "/det_500m-opt.param", ALG_MODELS_DIR "/det_500m-opt.bin") != 0)
+    if (detector.loadModel(ALG_MODELS_DIR "/face/det_500m-opt.param", ALG_MODELS_DIR "/face/det_500m-opt.bin") != 0)
     {
         std::cerr << "加载 det_500m 失败\n";
         return 1;
@@ -100,7 +114,7 @@ int main(int argc, char **argv)
 
     const int64_t lmk_load_start = cv::getTickCount();
     FaceLandmark3d68 landmark;
-    if (landmark.loadModel(ALG_MODELS_DIR "/1k3d68-opt.param", ALG_MODELS_DIR "/1k3d68-opt.bin") != 0)
+    if (landmark.loadModel(ALG_MODELS_DIR "/face/1k3d68-opt.param", ALG_MODELS_DIR "/face/1k3d68-opt.bin") != 0)
     {
         std::cerr << "加载 1k3d68 失败\n";
         return 1;

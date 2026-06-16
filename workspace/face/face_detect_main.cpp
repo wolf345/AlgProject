@@ -1,3 +1,27 @@
+/**
+ * @file face_detect_main.cpp
+ * @brief SCRFD 人脸检测 PC 端测试
+ *
+ * 功能：
+ *   - 对单张图片或文件夹（递归）做人脸检测
+ *   - 绘制人脸框 + 5 关键点，保存可视化结果
+ *   - 打印 read / detect / vis+save 各阶段耗时
+ *
+ * 模型：models/face/det_500m-opt.param / .bin
+ *
+ * 编译：make -j face_detect_main
+ *
+ * 用法：
+ *   ./face_detect_main <图片或文件夹> [输出目录]
+ *
+ * 输出：
+ *   <输出目录>/run_<YYYYMMDD_HHMMSS>/  按输入路径结构保存 jpg
+ *   默认输出目录：result_face/
+ *
+ * 快捷脚本：
+ *   AlgProject/scripts/face/test_face_detect.sh <图片或文件夹>
+ */
+
 #include "face_detect_scrfd.h"
 
 #include <algorithm>
@@ -200,26 +224,21 @@ void drawFaceResults(cv::Mat &vis, const std::vector<ScrfdFaceBox> &boxes)
 
 } // namespace
 
-/**
- * 在 build 目录运行:
- *   ./face_detect_main <图片或文件夹> [输出目录]
- * 自动识别输入是单张图片还是文件夹（文件夹递归扫描子目录）
- */
 int main(int argc, char **argv)
 {
     if (argc < 2)
     {
         std::cerr << "用法: " << argv[0] << " <图片或文件夹> [输出目录]\n"
                   << "  自动识别图片/文件夹，文件夹会递归读取 jpg/png/bmp/webp\n"
-                  << "  模型: models/det_500m-opt.param(.bin)\n"
+                  << "  模型: models/face/det_500m-opt.param(.bin)\n"
                   << "  输出目录默认: result_face/\n";
         return 1;
     }
 
     const std::string input_path = argv[1];
     const std::string output_dir = (argc >= 3) ? argv[2] : "result_face";
-    const std::string param_path = ALG_MODELS_DIR "/det_500m-opt.param";
-    const std::string bin_path = ALG_MODELS_DIR "/det_500m-opt.bin";
+    const std::string param_path = ALG_MODELS_DIR "/face/det_500m-opt.param";
+    const std::string bin_path = ALG_MODELS_DIR "/face/det_500m-opt.bin";
 
     const double tick_freq = cv::getTickFrequency();
 

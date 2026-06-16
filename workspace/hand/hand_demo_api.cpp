@@ -1,3 +1,17 @@
+/**
+ * @file hand_demo_api.cpp
+ * @brief HandDetectorAPI 性能 benchmark（未接入 CMake，路径硬编码）
+ *
+ * 功能：循环 1000 次调用 HandDetectorAPI::Detect，统计平均推理耗时
+ *
+ * 模型：models/hand/hand_detect_opt_0630
+ * 测试图：demo_dataset/face_dataset/ 下示例图片
+ *
+ * 用法：需手动编译后运行，使用前可修改源码中的图片路径
+ *
+ * 注意：仅供开发调试，不适合作为通用测试脚本
+ */
+
 #include "hand_detector_api.h"
 #include <opencv2/opencv.hpp>
 #include <iostream>
@@ -8,8 +22,8 @@ int main() {
     detector.SetPowerSave(2);
     detector.SetNumThreads(1);
     
-    if (!detector.Init(ALG_MODELS_DIR "/hand_detect_opt_0630.param",
-                       ALG_MODELS_DIR "/hand_detect_opt_0630.bin")) {
+    if (!detector.Init(ALG_MODELS_DIR "/hand/hand_detect_opt_0630.param",
+                       ALG_MODELS_DIR "/hand/hand_detect_opt_0630.bin")) {
         std::cerr << "模型加载失败！" << std::endl;
         return -1;
     }

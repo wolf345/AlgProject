@@ -59,6 +59,12 @@ link_directories(
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/common
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/face
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/hand
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/person_detect
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/pose
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/scene
     #${CMAKE_CURRENT_SOURCE_DIR}/../3rdparty/ncnn/include/ncnn
     # ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/include/ncnn
     # &{CMAKE_CURRENT_BINARY_DIR}/3rdpartyncnn-20250503-android-vulkan/armeabi-v7a/include/glslang
@@ -70,9 +76,9 @@ find_library(android-lib android)
 
 # 生成 hand_detector_api 动态库
 add_library(hand_detector_api SHARED
-    src/hand_detect.cpp
-    src/hand_detector_api.cpp
-    src/hand_detector_jni.cpp
+    src/hand/hand_detect.cpp
+    src/hand/hand_detector_api.cpp
+    src/hand/hand_detector_jni.cpp
 )
 
 target_link_libraries(hand_detector_api
@@ -89,8 +95,8 @@ target_link_libraries(hand_detector_api
 # 添加可执行文件
 add_executable(demo
     demo.cpp
-    # src/hand_detect.cpp
-    # src/hand_detector_api.cpp
+    # src/hand/hand_detect.cpp
+    # src/hand/hand_detector_api.cpp
 )
 
 # 链接库：OpenCV + OpenMP + 手动链接本地 libncnn.so
@@ -108,8 +114,8 @@ target_link_libraries(demo
 
 add_executable(demo_api
     demo_api.cpp
-    # src/hand_detect.cpp
-    # src/hand_detector_api.cpp
+    # src/hand/hand_detect.cpp
+    # src/hand/hand_detector_api.cpp
 )
 
 # 链接库：OpenCV + OpenMP + 手动链接本地 libncnn.so

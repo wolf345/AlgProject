@@ -1,3 +1,14 @@
+/**
+ * @file hand_demo.cpp
+ * @brief 手部检测性能 benchmark（未接入 CMake，路径硬编码）
+ *
+ * 功能：循环 100 次调用 handDetect，统计平均推理耗时
+ *
+ * 用法：修改源码中的模型路径和图片路径后手动编译运行
+ *
+ * 注意：仅供开发调试，不适合作为通用测试脚本
+ */
+
 #include "hand_detect.h"
 #include <chrono>
 

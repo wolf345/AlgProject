@@ -1,3 +1,27 @@
+/**
+ * @file face_recognize_main.cpp
+ * @brief 人脸特征提取 / 1:1 比对 PC 端测试
+ *
+ * 功能：
+ *   - 单图：检测最大人脸，打印 512 维特征向量
+ *   - 双图：1:1 余弦相似度比对，保存拼接对比图
+ *   - 文件夹：所有图片两两比对，输出 pairs.csv + 拼接图
+ *
+ * 模型：det_500m-opt（含 5 点对齐） + w600k_mbf-opt
+ * 比对阈值：余弦相似度 ≥ 0.4 判定 SAME
+ *
+ * 编译：make -j face_recognize_main
+ *
+ * 用法：
+ *   ./face_recognize_main <图片>
+ *   ./face_recognize_main <图片1> <图片2> [输出目录]
+ *   ./face_recognize_main <文件夹> [输出目录]
+ *
+ * 输出：result_face_recognize/run_<时间戳>/（pairs.csv + 拼接 jpg）
+ *
+ * 快捷脚本：scripts/face/test_face_recognize.sh
+ */
+
 #include "face_detect_scrfd.h"
 #include "face_recognize_mbf.h"
 
@@ -416,17 +440,13 @@ int runFolderPairwise(const std::vector<std::string> &image_paths, FaceDetectScr
 
 } // namespace
 
-/**
- * 检测 + w600k_mbf 人脸特征提取 / 1:1 比对
- *   ./face_recognize_main <图片或文件夹> [图片2] [输出目录]
- */
 int main(int argc, char **argv)
 {
     if (argc < 2)
     {
         std::cerr << "用法: " << argv[0] << " <图片或文件夹> [图片2] [输出目录]\n"
-                  << "  检测模型: models/det_500m-opt.param(.bin)（含 5 点对齐点）\n"
-                  << "  识别模型: models/w600k_mbf-opt.param(.bin)\n"
+                  << "  检测模型: models/face/det_500m-opt.param(.bin)（含 5 点对齐点）\n"
+                  << "  识别模型: models/face/w600k_mbf-opt.param(.bin)\n"
                   << "  单图: 打印最大人脸特征\n"
                   << "  文件夹: 两两比对（含自身），保存拼接图 + pairs.csv\n"
                   << "  双图: 1:1 比对 + 拼接结果图（默认 result_face_recognize/）\n";
@@ -437,7 +457,7 @@ int main(int argc, char **argv)
 
     const int64_t det_load_start = cv::getTickCount();
     FaceDetectScrfd detector;
-    if (detector.loadModel(ALG_MODELS_DIR "/det_500m-opt.param", ALG_MODELS_DIR "/det_500m-opt.bin") != 0)
+    if (detector.loadModel(ALG_MODELS_DIR "/face/det_500m-opt.param", ALG_MODELS_DIR "/face/det_500m-opt.bin") != 0)
     {
         std::cerr << "加载 det_500m 失败\n";
         return 1;
@@ -446,8 +466,8 @@ int main(int argc, char **argv)
 
     const int64_t rec_load_start = cv::getTickCount();
     FaceRecognizeMbf recognizer;
-    if (recognizer.loadModel(ALG_MODELS_DIR "/w600k_mbf-opt.param",
-                             ALG_MODELS_DIR "/w600k_mbf-opt.bin") != 0)
+    if (recognizer.loadModel(ALG_MODELS_DIR "/face/w600k_mbf-opt.param",
+                             ALG_MODELS_DIR "/face/w600k_mbf-opt.bin") != 0)
     {
         std::cerr << "加载 w600k_mbf 失败\n";
         return 1;

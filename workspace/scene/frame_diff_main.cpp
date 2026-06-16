@@ -1,3 +1,27 @@
+/**
+ * @file frame_diff_main.cpp
+ * @brief 经典帧差法 PC 端测试 / 可视化
+ *
+ * 功能：
+ *   - 文件夹：按文件名排序，相邻帧 1v1 帧差
+ *   - 视频：逐帧与上一帧比较
+ *   - 双图：显式指定两帧比较
+ *   - 输出 Prev/Curr/Diff/Mask 四宫格拼接图
+ *
+ * 编译：make -j frame_diff_main
+ *
+ * 用法：
+ *   ./frame_diff_main <图片文件夹> [像素阈值] [输出目录]
+ *   ./frame_diff_main <视频路径> [像素阈值] [输出目录]
+ *   ./frame_diff_main <图片1> <图片2> [像素阈值] [输出目录]
+ *
+ * 输出：frame_diff_result/run_<时间戳>/
+ *   motion/     — 有运动
+ *   no_motion/  — 无运动
+ *
+ * 快捷脚本：scripts/scene/test_frame_diff.sh
+ */
+
 #include "frame_diff.h"
 
 #include <algorithm>

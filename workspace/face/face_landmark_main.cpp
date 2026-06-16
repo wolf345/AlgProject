@@ -1,3 +1,21 @@
+/**
+ * @file face_landmark_main.cpp
+ * @brief 人脸检测 + 106 点 2D 关键点 PC 端测试
+ *
+ * 功能：检测人脸并在图上绘制 106 个关键点
+ *
+ * 模型：det_500m-opt + 2d106det-opt
+ *
+ * 编译：make -j face_landmark_main
+ *
+ * 用法：
+ *   ./face_landmark_main <图片或文件夹> [输出目录]
+ *
+ * 输出：<输出目录>/<文件名>_landmark.jpg，默认 result_face_landmark/
+ *
+ * 快捷脚本：scripts/face/test_face_landmark.sh
+ */
+
 #include "face_detect_scrfd.h"
 #include "face_landmark_2d106.h"
 
@@ -59,17 +77,13 @@ std::string basenameNoExt(const std::string &path)
 
 } // namespace
 
-/**
- * 检测 + 106 点关键点可视化
- *   ./face_landmark_main <图片或文件夹> [输出目录]
- */
 int main(int argc, char **argv)
 {
     if (argc < 2)
     {
         std::cerr << "用法: " << argv[0] << " <输入图片或文件夹> [输出目录]\n"
-                  << "  检测模型: models/det_500m-opt.param(.bin)\n"
-                  << "  关键点模型: models/2d106det-opt.param(.bin)\n"
+                  << "  检测模型: models/face/det_500m-opt.param(.bin)\n"
+                  << "  关键点模型: models/face/2d106det-opt.param(.bin)\n"
                   << "  输出目录默认: result_face_landmark/\n";
         return 1;
     }
@@ -79,7 +93,7 @@ int main(int argc, char **argv)
 
     const int64_t det_load_start = cv::getTickCount();
     FaceDetectScrfd detector;
-    if (detector.loadModel(ALG_MODELS_DIR "/det_500m-opt.param", ALG_MODELS_DIR "/det_500m-opt.bin") != 0)
+    if (detector.loadModel(ALG_MODELS_DIR "/face/det_500m-opt.param", ALG_MODELS_DIR "/face/det_500m-opt.bin") != 0)
     {
         std::cerr << "加载 det_500m 失败\n";
         return 1;
@@ -88,7 +102,7 @@ int main(int argc, char **argv)
 
     const int64_t lmk_load_start = cv::getTickCount();
     FaceLandmark2d106 landmark;
-    if (landmark.loadModel(ALG_MODELS_DIR "/2d106det-opt.param", ALG_MODELS_DIR "/2d106det-opt.bin") != 0)
+    if (landmark.loadModel(ALG_MODELS_DIR "/face/2d106det-opt.param", ALG_MODELS_DIR "/face/2d106det-opt.bin") != 0)
     {
         std::cerr << "加载 2d106det 失败\n";
         return 1;

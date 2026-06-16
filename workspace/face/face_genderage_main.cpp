@@ -1,3 +1,23 @@
+/**
+ * @file face_genderage_main.cpp
+ * @brief 人脸检测 + 性别年龄估计 PC 端测试
+ *
+ * 功能：
+ *   - SCRFD 检测人脸，对每张脸预测性别（M/F）和年龄
+ *   - 在图上标注结果并保存
+ *
+ * 模型：det_500m-opt + genderage-opt
+ *
+ * 编译：make -j face_genderage_main
+ *
+ * 用法：
+ *   ./face_genderage_main <图片或文件夹> [输出目录]
+ *
+ * 输出：<输出目录>/<文件名>_genderage.jpg，默认 result_face_genderage/
+ *
+ * 快捷脚本：scripts/face/test_face_genderage.sh
+ */
+
 #include "face_detect_scrfd.h"
 #include "face_genderage.h"
 
@@ -109,17 +129,13 @@ void drawGenderAgeResults(cv::Mat &vis, const std::vector<ScrfdFaceBox> &boxes,
 
 } // namespace
 
-/**
- * 检测 + genderage 性别年龄估计
- *   ./face_genderage_main <图片或文件夹> [输出目录]
- */
 int main(int argc, char **argv)
 {
     if (argc < 2)
     {
         std::cerr << "用法: " << argv[0] << " <输入图片或文件夹> [输出目录]\n"
-                  << "  检测模型: models/det_500m-opt.param(.bin)\n"
-                  << "  属性模型: models/genderage-opt.param(.bin)\n"
+                  << "  检测模型: models/face/det_500m-opt.param(.bin)\n"
+                  << "  属性模型: models/face/genderage-opt.param(.bin)\n"
                   << "  输出目录默认: result_face_genderage/\n";
         return 1;
     }
@@ -129,7 +145,7 @@ int main(int argc, char **argv)
 
     const int64_t det_load_start = cv::getTickCount();
     FaceDetectScrfd detector;
-    if (detector.loadModel(ALG_MODELS_DIR "/det_500m-opt.param", ALG_MODELS_DIR "/det_500m-opt.bin") != 0)
+    if (detector.loadModel(ALG_MODELS_DIR "/face/det_500m-opt.param", ALG_MODELS_DIR "/face/det_500m-opt.bin") != 0)
     {
         std::cerr << "加载 det_500m 失败\n";
         return 1;
@@ -138,8 +154,8 @@ int main(int argc, char **argv)
 
     const int64_t ga_load_start = cv::getTickCount();
     FaceGenderAge genderage;
-    if (genderage.loadModel(ALG_MODELS_DIR "/genderage-opt.param",
-                            ALG_MODELS_DIR "/genderage-opt.bin") != 0)
+    if (genderage.loadModel(ALG_MODELS_DIR "/face/genderage-opt.param",
+                            ALG_MODELS_DIR "/face/genderage-opt.bin") != 0)
     {
         std::cerr << "加载 genderage 失败\n";
         return 1;
