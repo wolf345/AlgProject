@@ -18,6 +18,7 @@
 
 #include "face_detect_scrfd.h"
 #include "face_landmark_3d68.h"
+#include "demo_benchmark.h"
 
 #include <algorithm>
 #include <ctime>
@@ -143,11 +144,29 @@ int main(int argc, char **argv)
     mkdir(run_dir.c_str(), 0755);
     std::cout << "本次结果目录: " << run_dir << std::endl;
 
+    for (const auto &image_path : image_paths)
+    {
+        cv::Mat warm = cv::imread(image_path);
+        if (warm.empty())
+            continue;
+        std::vector<ScrfdFaceBox> warm_boxes;
+        const int64_t warm_start = cv::getTickCount();
+        detector.detection(warm, warm_boxes);
+        if (!warm_boxes.empty())
+        {
+            std::vector<FaceLandmark3d68Point> warm_pts;
+            landmark.detect(warm, warm_boxes[0], warm_pts);
+        }
+        std::cout << "模型预热: " << demo_tick_ms(warm_start) << " ms（不计入统计）" << std::endl;
+        break;
+    }
+
     int failed = 0;
     int processed = 0;
     double total_detect_ms = 0.0;
     double total_landmark_ms = 0.0;
     double total_frame_ms = 0.0;
+    DemoStatGate stat_gate;
 
     for (const auto &image_path : image_paths)
     {
@@ -204,10 +223,14 @@ int main(int argc, char **argv)
         const double vis_ms = (cv::getTickCount() - vis_start) * 1000.0 / tick_freq;
         const double frame_ms = (cv::getTickCount() - frame_start) * 1000.0 / tick_freq;
 
-        total_detect_ms += detect_ms;
-        total_landmark_ms += landmark_ms;
-        total_frame_ms += frame_ms;
         ++processed;
+        const bool count_stat = stat_gate.should_count();
+        if (count_stat)
+        {
+            total_detect_ms += detect_ms;
+            total_landmark_ms += landmark_ms;
+            total_frame_ms += frame_ms;
+        }
 
         std::cout << image_path << " -> " << boxes.size() << " 张人脸, 3d68 " << landmark_faces
                   << " 张"
@@ -215,7 +238,7 @@ int main(int argc, char **argv)
                   << ", detect " << detect_ms << " ms"
                   << ", landmark " << landmark_ms << " ms"
                   << ", vis+save " << vis_ms << " ms"
-                  << ", total " << frame_ms << " ms"
+                  << ", total " << frame_ms << " ms" << demo_stat_tag(count_stat)
                   << " | save " << out_path << std::endl;
 
         if (!saved)
@@ -225,11 +248,12 @@ int main(int argc, char **argv)
         }
     }
 
-    if (processed > 0)
+    if (stat_gate.stat_count > 0)
     {
-        std::cout << "检测平均耗时: " << (total_detect_ms / processed) << " ms/张"
-                  << "，3d68平均: " << (total_landmark_ms / processed) << " ms/张"
-                  << "，整帧平均: " << (total_frame_ms / processed) << " ms/张" << std::endl;
+        std::cout << "检测平均耗时: " << (total_detect_ms / stat_gate.stat_count) << " ms/张"
+                  << "，3d68平均: " << (total_landmark_ms / stat_gate.stat_count) << " ms/张"
+                  << "，整帧平均: " << (total_frame_ms / stat_gate.stat_count)
+                  << " ms/张（不含首帧）" << std::endl;
     }
     std::cout << "完成，结果目录: " << run_dir << std::endl;
     return failed > 0 ? 1 : 0;

@@ -29,6 +29,7 @@
 #endif
 
 #include "people_counting.h"
+#include "demo_benchmark.h"
 
 #include <algorithm>
 #include <climits>
@@ -302,6 +303,7 @@ struct RunStats
     double read_ms = 0.0;
     double infer_ms = 0.0;
     double save_ms = 0.0;
+    int stat_count = 0;
 };
 
 std::string formatEta(double eta_sec)
@@ -434,12 +436,14 @@ void writeStatsSummary(const std::string &run_dir, const RunStats &stats, double
     ofs << "without_target=" << stats.count_without << "\n";
     ofs << "total_persons=" << stats.total_persons << "\n";
     ofs << "total_sec=" << total_sec << "\n";
-    if (stats.processed > 0)
+    if (stats.stat_count > 0)
     {
-        ofs << "avg_read_ms=" << (stats.read_ms / stats.processed) << "\n";
-        ofs << "avg_infer_ms=" << (stats.infer_ms / stats.processed) << "\n";
-        ofs << "avg_save_ms=" << (stats.save_ms / stats.processed) << "\n";
-        ofs << "avg_total_ms=" << (total_sec * 1000.0 / stats.processed) << "\n";
+        ofs << "avg_read_ms=" << (stats.read_ms / stats.stat_count) << "\n";
+        ofs << "avg_infer_ms=" << (stats.infer_ms / stats.stat_count) << "\n";
+        ofs << "avg_save_ms=" << (stats.save_ms / stats.stat_count) << "\n";
+        const double avg_total_ms =
+            (stats.read_ms + stats.infer_ms + stats.save_ms) / stats.stat_count;
+        ofs << "avg_total_ms=" << avg_total_ms << "\n";
     }
 }
 
@@ -457,12 +461,14 @@ void printFinalSummary(const RunStats &stats, double total_sec, const std::strin
               << "检出人数累计: " << stats.total_persons << "\n"
               << std::fixed << std::setprecision(2)
               << "总耗时: " << total_sec << " s\n";
-    if (stats.processed > 0)
+    if (stats.stat_count > 0)
     {
-        std::cout << "平均 read: " << (stats.read_ms / stats.processed) << " ms/张\n"
-                  << "平均 infer: " << (stats.infer_ms / stats.processed) << " ms/张\n"
-                  << "平均 save: " << (stats.save_ms / stats.processed) << " ms/张\n"
-                  << "平均 total: " << (total_sec * 1000.0 / stats.processed) << " ms/张\n";
+        const double avg_total_ms =
+            (stats.read_ms + stats.infer_ms + stats.save_ms) / stats.stat_count;
+        std::cout << "平均 read: " << (stats.read_ms / stats.stat_count) << " ms/张\n"
+                  << "平均 infer: " << (stats.infer_ms / stats.stat_count) << " ms/张\n"
+                  << "平均 save: " << (stats.save_ms / stats.stat_count) << " ms/张\n"
+                  << "平均 total: " << avg_total_ms << " ms/张（不含首帧）\n";
     }
     std::cout << "结果目录: " << run_dir << "\n"
               << "续跑清单: " << processedListPath(run_dir) << "\n"
@@ -679,10 +685,23 @@ int main(int argc, char **argv)
     printScanSummary(input_path, is_dir_input, image_paths.size(), subdir_count, resume_mode, run_dir,
                      already_done, image_paths.size() - already_done);
 
+    for (const auto &image_path : image_paths)
+    {
+        cv::Mat warm = cv::imread(image_path);
+        if (!warm.empty())
+        {
+            const int64_t warm_start = cv::getTickCount();
+            counting.analyze(warm);
+            std::cout << "模型预热: " << demo_tick_ms(warm_start) << " ms（不计入统计）" << std::endl;
+            break;
+        }
+    }
+
     const char *backend_name = (backend == PeopleCountingBackend::NanoDet) ? "NanoDet" : "YoloFast";
     const double tick_freq = cv::getTickFrequency();
     RunStats stats;
     stats.total = image_paths.size();
+    DemoStatGate stat_gate;
 
     const auto batch_start = std::chrono::steady_clock::now();
     size_t loop_idx = 0;
@@ -775,9 +794,14 @@ int main(int argc, char **argv)
             appendProcessed(run_dir, rel_path);
             processed_set.insert(rel_path);
             ++stats.processed;
-            stats.read_ms += read_ms;
-            stats.infer_ms += infer_ms;
-            stats.save_ms += save_ms;
+            const bool count_stat = stat_gate.should_count();
+            if (count_stat)
+            {
+                stats.read_ms += read_ms;
+                stats.infer_ms += infer_ms;
+                stats.save_ms += save_ms;
+                ++stats.stat_count;
+            }
             stats.total_persons += static_cast<int>(results.size());
             if (has_target)
                 ++stats.count_with;

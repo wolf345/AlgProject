@@ -16,6 +16,7 @@
 
 #include "person_rtmo.h"
 #include "rtmo_demo_utils.h"
+#include "demo_benchmark.h"
 
 #ifndef ALG_MODELS_DIR
 #define ALG_MODELS_DIR "models"
@@ -142,10 +143,24 @@ int main(int argc, char **argv)
     std::cout << "score_thr=" << args.score_thr << " nms_thr=" << args.nms_thr << "\n";
     std::cout << "模型加载耗时: " << load_ms << " ms\n";
 
+    for (const auto &image_path : image_paths)
+    {
+        cv::Mat warm = cv::imread(image_path);
+        if (!warm.empty())
+        {
+            std::vector<RtmoObject> warm_objects;
+            const int64_t warm_start = cv::getTickCount();
+            detector.detect(warm, warm_objects, args.score_thr, args.nms_thr);
+            std::cout << "模型预热: " << demo_tick_ms(warm_start) << " ms（不计入统计）\n";
+            break;
+        }
+    }
+
     int processed = 0;
     int failed = 0;
     double total_detect_ms = 0.0;
     double total_vis_ms = 0.0;
+    DemoStatGate stat_gate;
 
     for (const auto &image_path : image_paths)
     {
@@ -168,7 +183,10 @@ int main(int argc, char **argv)
             failed++;
             continue;
         }
-        total_detect_ms += detect_ms;
+        ++processed;
+        const bool count_stat = stat_gate.should_count();
+        if (count_stat)
+            total_detect_ms += detect_ms;
 
         const int64_t vis_start = cv::getTickCount();
         detector.draw(vis, objects);
@@ -182,12 +200,12 @@ int main(int argc, char **argv)
             continue;
         }
         const double vis_ms = (cv::getTickCount() - vis_start) * 1000.0 / tick_freq;
-        total_vis_ms += vis_ms;
-        processed++;
+        if (count_stat)
+            total_vis_ms += vis_ms;
 
         std::cout << "[" << processed << "/" << image_paths.size() << "] " << image_path
                   << " -> " << out_path << "，" << objects.size() << " 人，检测 " << detect_ms
-                  << " ms\n";
+                  << " ms" << demo_stat_tag(count_stat) << "\n";
     }
 
     if (processed == 0)
@@ -200,8 +218,12 @@ int main(int argc, char **argv)
     if (failed > 0)
         std::cout << "，失败 " << failed << " 张";
     std::cout << "\n";
-    std::cout << "检测平均耗时: " << (total_detect_ms / processed) << " ms/张\n";
-    std::cout << "绘制保存平均耗时: " << (total_vis_ms / processed) << " ms/张\n";
+    std::cout << "检测平均耗时: "
+              << (stat_gate.stat_count > 0 ? total_detect_ms / stat_gate.stat_count : 0.0)
+              << " ms/张（不含首帧）\n";
+    std::cout << "绘制保存平均耗时: "
+              << (stat_gate.stat_count > 0 ? total_vis_ms / stat_gate.stat_count : 0.0)
+              << " ms/张（不含首帧）\n";
     std::cout << "总耗时(含加载): " << (load_ms + total_detect_ms + total_vis_ms) << " ms\n";
     return failed > 0 ? 1 : 0;
 }

@@ -41,6 +41,7 @@ private:
     LowPassFilter x_filter, dx_filter;
     float prev_x;
     float dx;
+    bool initialized = false;
 
 public:
     OneEuroFilter();
@@ -52,7 +53,7 @@ public:
 class OneEuroFilterJoints {
 public:
     std::vector<std::pair<OneEuroFilter, OneEuroFilter>> filters;
-    OneEuroFilterJoints();
+    explicit OneEuroFilterJoints(int num_joints = 17);
 };
 
 #endif

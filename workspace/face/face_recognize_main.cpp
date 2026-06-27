@@ -24,6 +24,7 @@
 
 #include "face_detect_scrfd.h"
 #include "face_recognize_mbf.h"
+#include "demo_benchmark.h"
 
 #include <algorithm>
 #include <ctime>
@@ -385,6 +386,7 @@ int runFolderPairwise(const std::vector<std::string> &image_paths, FaceDetectScr
     int failed = 0;
     int pair_idx = 0;
     double total_compare_ms = 0.0;
+    DemoStatGate stat_gate;
 
     for (int i = 0; i < n; ++i)
     {
@@ -398,7 +400,9 @@ int runFolderPairwise(const std::vector<std::string> &image_paths, FaceDetectScr
             const float sim = FaceRecognizeMbf::cosineSimilarity(a.embedding, b.embedding);
             const bool is_match = sim >= kMatchThreshold;
             const double pair_ms = (cv::getTickCount() - pair_start) * 1000.0 / tick_freq;
-            total_compare_ms += pair_ms;
+            const bool count_stat = stat_gate.should_count();
+            if (count_stat)
+                total_compare_ms += pair_ms;
 
             const std::string name1 = basenameNoExt(a.path);
             const std::string name2 = basenameNoExt(b.path);
@@ -420,7 +424,8 @@ int runFolderPairwise(const std::vector<std::string> &image_paths, FaceDetectScr
             std::cout << "[" << pair_idx << "/" << total_pairs << "] "
                       << name1 << " vs " << name2 << " | sim=" << std::setprecision(4) << sim
                       << " " << (is_match ? "SAME" : "DIFF") << std::setprecision(2)
-                      << " | compare " << pair_ms << " ms | save " << out_path << std::endl;
+                      << " | compare " << pair_ms << " ms" << demo_stat_tag(count_stat)
+                      << " | save " << out_path << std::endl;
 
             csv << name1 << "," << name2 << "," << std::fixed << std::setprecision(4) << sim << ","
                 << (is_match ? "SAME" : "DIFF") << "," << std::setprecision(2) << a.selected.score
@@ -431,8 +436,9 @@ int runFolderPairwise(const std::vector<std::string> &image_paths, FaceDetectScr
     csv.close();
     std::cout << "比对完成: 保存 " << saved << " 张，失败 " << failed << " 张，读取跳过 "
               << read_failed << " 张" << std::endl;
-    if (saved > 0)
-        std::cout << "单对平均耗时: " << (total_compare_ms / saved) << " ms" << std::endl;
+    if (stat_gate.stat_count > 0)
+        std::cout << "单对平均耗时: " << (total_compare_ms / stat_gate.stat_count)
+                  << " ms（不含首帧）" << std::endl;
     std::cout << "pairs.csv: " << csv_path << std::endl;
     std::cout << "完成，结果目录: " << run_dir << std::endl;
     return (failed > 0 || read_failed > 0) ? 1 : 0;
@@ -478,10 +484,28 @@ int main(int argc, char **argv)
     std::cout << "det_500m 加载耗时: " << det_load_ms << " ms" << std::endl;
     std::cout << "w600k_mbf 加载耗时: " << rec_load_ms << " ms" << std::endl;
 
+    const auto runWarmup = [&](const std::string &image_path) {
+        cv::Mat warm = cv::imread(image_path);
+        if (warm.empty())
+            return;
+        std::vector<ScrfdFaceBox> warm_boxes;
+        const int64_t warm_start = cv::getTickCount();
+        detector.detection(warm, warm_boxes);
+        if (!warm_boxes.empty())
+        {
+            std::vector<float> warm_emb;
+            const ScrfdFaceBox *box = largestFace(warm_boxes);
+            if (box != nullptr)
+                recognizer.extract(warm, *box, warm_emb);
+        }
+        std::cout << "模型预热: " << demo_tick_ms(warm_start) << " ms（不计入统计）" << std::endl;
+    };
+
     const std::string default_output = "result_face_recognize";
 
     if (argc >= 3 && isRegularFile(argv[2]))
     {
+        runWarmup(argv[1]);
         const int64_t pair_start = cv::getTickCount();
         cv::Mat img1 = cv::imread(argv[1]);
         cv::Mat img2 = cv::imread(argv[2]);
@@ -542,8 +566,27 @@ int main(int argc, char **argv)
 
     if (isDirectory(argv[1]))
     {
+        for (const auto &image_path : image_paths)
+        {
+            cv::Mat warm = cv::imread(image_path);
+            if (!warm.empty())
+            {
+                runWarmup(image_path);
+                break;
+            }
+        }
         const std::string output_dir = (argc >= 3) ? argv[2] : default_output;
         return runFolderPairwise(image_paths, detector, recognizer, output_dir, tick_freq);
+    }
+
+    for (const auto &image_path : image_paths)
+    {
+        cv::Mat warm = cv::imread(image_path);
+        if (!warm.empty())
+        {
+            runWarmup(image_path);
+            break;
+        }
     }
 
     std::cout << "输入类型: 单张图片" << std::endl;
@@ -553,6 +596,7 @@ int main(int argc, char **argv)
     double total_detect_ms = 0.0;
     double total_recognize_ms = 0.0;
     double total_frame_ms = 0.0;
+    DemoStatGate stat_gate;
 
     for (const auto &image_path : image_paths)
     {
@@ -582,27 +626,32 @@ int main(int argc, char **argv)
         const double recognize_ms = (cv::getTickCount() - rec_start) * 1000.0 / tick_freq;
 
         const double frame_ms = (cv::getTickCount() - frame_start) * 1000.0 / tick_freq;
-        total_detect_ms += detect_ms;
-        total_recognize_ms += recognize_ms;
-        total_frame_ms += frame_ms;
         ++processed;
+        const bool count_stat = stat_gate.should_count();
+        if (count_stat)
+        {
+            total_detect_ms += detect_ms;
+            total_recognize_ms += recognize_ms;
+            total_frame_ms += frame_ms;
+        }
 
         std::cout << image_path << " -> " << boxes.size() << " 张人脸, 特征 " << rec_faces
                   << " 张"
                   << " | read " << read_ms << " ms"
                   << ", detect " << detect_ms << " ms"
                   << ", recognize " << recognize_ms << " ms"
-                  << ", total " << frame_ms << " ms";
+                  << ", total " << frame_ms << " ms" << demo_stat_tag(count_stat);
         if (!embedding.empty())
             std::cout << " | feat[0]=" << embedding[0];
         std::cout << std::endl;
     }
 
-    if (processed > 0)
+    if (stat_gate.stat_count > 0)
     {
-        std::cout << "检测平均耗时: " << (total_detect_ms / processed) << " ms/张"
-                  << "，识别平均: " << (total_recognize_ms / processed) << " ms/张"
-                  << "，整帧平均: " << (total_frame_ms / processed) << " ms/张" << std::endl;
+        std::cout << "检测平均耗时: " << (total_detect_ms / stat_gate.stat_count) << " ms/张"
+                  << "，识别平均: " << (total_recognize_ms / stat_gate.stat_count) << " ms/张"
+                  << "，整帧平均: " << (total_frame_ms / stat_gate.stat_count)
+                  << " ms/张（不含首帧）" << std::endl;
     }
     return failed > 0 ? 1 : 0;
 }

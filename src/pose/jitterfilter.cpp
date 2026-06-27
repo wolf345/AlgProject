@@ -62,6 +62,11 @@ x: 当前输入值
 返回滤波后的值
 */
 float OneEuroFilter::filter(float x) {
+    if (!initialized) {
+        prev_x = x;
+        initialized = true;
+        return x;
+    }
     // 计算输入信号的导数
     dx = (x - prev_x) * freq;
     // 对导数进行低通滤波，得到平滑后的导数
@@ -78,9 +83,9 @@ float OneEuroFilter::filter(float x) {
 
 // OneEuro滤波器关节组构造函数
 // 为每个关节初始化两个OneEuro滤波器（分别用于x和y）
-OneEuroFilterJoints::OneEuroFilterJoints() {
-    const int num_joints = 17; // 关节数量
+OneEuroFilterJoints::OneEuroFilterJoints(int num_joints) {
+    filters.reserve(static_cast<size_t>(num_joints));
     for (int i = 0; i < num_joints; ++i) {
         filters.push_back({OneEuroFilter(), OneEuroFilter()});
     }
-};
+}

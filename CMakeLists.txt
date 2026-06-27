@@ -53,6 +53,12 @@ function(alg_set_demo_bin target subdir)
     )
 endfunction()
 
+function(alg_set_lib_models target)
+    target_compile_definitions(${target} PRIVATE
+        ALG_MODELS_DIR="${CMAKE_SOURCE_DIR}/models"
+    )
+endfunction()
+
 if(BUILD_FOR_ANDROID)
     set(ALG_MEDIAPIPE_LIB_SUBDIR "android_armeabi-v7a")
 else()
@@ -207,6 +213,7 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mediapipe
     ${CMAKE_CURRENT_SOURCE_DIR}/include/person_detect
     ${CMAKE_CURRENT_SOURCE_DIR}/include/pose
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/reid
     ${CMAKE_CURRENT_SOURCE_DIR}/include/scene
     ${CMAKE_CURRENT_SOURCE_DIR}/service/include
     ${CMAKE_CURRENT_SOURCE_DIR}/bytetrack/include
@@ -299,6 +306,13 @@ if(BUILD_FOR_ANDROID)
         src/face/face_recognize_mbf.cpp
         src/face/face_genderage.cpp
     )
+    add_library(reid_api SHARED
+        src/reid/yolo26m_reid.cpp
+        src/reid/reid_api.cpp
+        src/reid/person_reid_api.cpp
+        src/person_detect/person_detect_nanodet.cpp
+    )
+    alg_set_lib_models(reid_api)
     if(ALG_MEDIAPIPE_OFFICIAL AND ALG_MEDIAPIPE_READY)
         add_library(gesture_recognizer_api SHARED
             ${ALG_GESTURE_RECOGNIZER_SRC}
@@ -333,6 +347,18 @@ if(BUILD_FOR_ANDROID)
         )
         message(STATUS "RTMO MNN Android API: rtmo_mnn_api")
     endif()
+    add_library(hand_pose_api SHARED
+        src/hand/hand_detect.cpp
+        src/hand/hand_pose_rtm.cpp
+        src/hand/hand_pose_detect_api.cpp
+        src/pose/jitterfilter.cpp
+    )
+    alg_set_lib_models(hand_pose_api)
+    target_link_libraries(hand_pose_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+    )
 else()
     add_library(pose_detector_api SHARED
         #pose
@@ -371,6 +397,13 @@ else()
         src/face/face_recognize_mbf.cpp
         src/face/face_genderage.cpp
     )
+    add_library(reid_api SHARED
+        src/reid/yolo26m_reid.cpp
+        src/reid/reid_api.cpp
+        src/reid/person_reid_api.cpp
+        src/person_detect/person_detect_nanodet.cpp
+    )
+    alg_set_lib_models(reid_api)
     if(ALG_MEDIAPIPE_OFFICIAL AND ALG_MEDIAPIPE_READY)
         add_library(gesture_recognizer_api SHARED
             ${ALG_GESTURE_RECOGNIZER_SRC}
@@ -383,6 +416,19 @@ else()
         target_link_libraries(gesture_recognizer_api PRIVATE OpenMP::OpenMP_CXX)
         alg_gesture_use_system_opencv(gesture_recognizer_api)
     endif()
+    add_library(hand_pose_api SHARED
+        src/hand/hand_detect.cpp
+        src/hand/hand_pose_rtm.cpp
+        src/hand/hand_pose_detect_api.cpp
+        src/pose/jitterfilter.cpp
+    )
+    alg_set_lib_models(hand_pose_api)
+    target_link_libraries(hand_pose_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+        OpenMP::OpenMP_CXX
+    )
 endif()
 
 # target_link_libraries(pose_detector_api
@@ -410,6 +456,12 @@ if(NOT BUILD_FOR_ANDROID)
         ${EXTRA_LIBS}
         OpenMP::OpenMP_CXX
     )
+    target_link_libraries(reid_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+        OpenMP::OpenMP_CXX
+    )
 else()
     target_link_libraries(pose_detector_api
         PRIVATE
@@ -423,6 +475,11 @@ else()
         ${EXTRA_LIBS}
     )
     target_link_libraries(face_detect_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+    )
+    target_link_libraries(reid_api
         PRIVATE
         ${OpenCV_LIBRARIES}
         ${EXTRA_LIBS}
@@ -637,6 +694,30 @@ else()
         alg_gesture_use_system_opencv(gesture_recognizer_main)
     endif()
 
+    add_executable(hand_pose_main
+        workspace/hand/hand_pose_main.cpp
+    )
+    alg_set_demo_bin(hand_pose_main hand)
+    target_link_libraries(hand_pose_main
+        PRIVATE
+        hand_pose_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(reid_main
+        workspace/reid/reid_main.cpp
+    )
+    alg_set_demo_bin(reid_main reid)
+    target_link_libraries(reid_main
+        PRIVATE
+        reid_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
 endif()
 
 
@@ -751,6 +832,58 @@ if(ALG_MEDIAPIPE_OFFICIAL AND ALG_MEDIAPIPE_READY)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${ALG_MEDIAPIPE_SO}
         ${OUTPUT_DIR_GESTURE_RECOGNIZER}
+    )
+endif()
+
+set(OUTPUT_DIR_HAND_POSE ${CMAKE_BINARY_DIR}/output_hand_pose_${ALG_OUTPUT_SUFFIX})
+file(MAKE_DIRECTORY ${OUTPUT_DIR_HAND_POSE})
+
+set(OUTPUT_DIR_REID ${CMAKE_BINARY_DIR}/output_reid_${ALG_OUTPUT_SUFFIX})
+file(MAKE_DIRECTORY ${OUTPUT_DIR_REID})
+
+add_custom_command(TARGET reid_api POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:reid_api> ${OUTPUT_DIR_REID}
+)
+
+if(BUILD_FOR_ANDROID)
+    add_custom_command(TARGET reid_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib/*.a
+        ${OUTPUT_DIR_REID}
+    )
+    add_custom_command(TARGET reid_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencv-mobile-4.11.0-android/sdk/native/staticlibs/armeabi-v7a/*.a
+        ${OUTPUT_DIR_REID}
+    )
+else()
+    add_custom_command(TARGET reid_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
+        ${OUTPUT_DIR_REID}
+    )
+endif()
+
+add_custom_command(TARGET hand_pose_api POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:hand_pose_api> ${OUTPUT_DIR_HAND_POSE}
+)
+
+if(BUILD_FOR_ANDROID)
+    add_custom_command(TARGET hand_pose_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib/*.a
+        ${OUTPUT_DIR_HAND_POSE}
+    )
+    add_custom_command(TARGET hand_pose_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencv-mobile-4.11.0-android/sdk/native/staticlibs/armeabi-v7a/*.a
+        ${OUTPUT_DIR_HAND_POSE}
+    )
+else()
+    add_custom_command(TARGET hand_pose_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
+        ${OUTPUT_DIR_HAND_POSE}
     )
 endif()
 
