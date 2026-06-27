@@ -6,14 +6,16 @@
  *   - palm detection + hand landmark（21 点）
  *   - 预置手势分类（Closed_Fist / Open_Palm / Pointing_Up / Thumb_Up / Victory / ILoveYou 等）
  *
- * 模型：models/mediapipe/palm-lite-op + hand_lite-op
+ * 模型：models/mediapipe/gesture_recognizer.task
  *
  * 用法：
  *   ./gesture_recognizer_main <图片或文件夹> [输出目录]
  *
  * 输出：<输出目录>/<文件名>_gesture.jpg，默认 result_mediapipe_gesture/
  *
- * 模型下载：scripts/mediapipe/download_models.sh
+ * 依赖：
+ *   scripts/mediapipe/download_official_model.sh
+ *   scripts/mediapipe/build_official_x86.sh
  */
 
 #include "gesture_recognizer_api.h"
@@ -152,16 +154,15 @@ int main(int argc, char **argv)
     const std::string output_dir = (argc >= 3) ? argv[2] : "result_mediapipe_gesture";
     ensureDirectory(output_dir);
 
-    const std::string palm_param = std::string(ALG_MODELS_DIR) + "/mediapipe/palm-lite-op.param";
-    const std::string palm_bin = std::string(ALG_MODELS_DIR) + "/mediapipe/palm-lite-op.bin";
-    const std::string landmark_param = std::string(ALG_MODELS_DIR) + "/mediapipe/hand_lite-op.param";
-    const std::string landmark_bin = std::string(ALG_MODELS_DIR) + "/mediapipe/hand_lite-op.bin";
+    const std::string task_model =
+        std::string(ALG_MODELS_DIR) + "/mediapipe/gesture_recognizer.task";
 
     GestureRecognizerAPI recognizer;
-    if (!recognizer.Init(palm_param.c_str(), palm_bin.c_str(), landmark_param.c_str(),
-                         landmark_bin.c_str(), false))
+    if (!recognizer.Init(task_model.c_str(), 2, 0.5f))
     {
-        std::cerr << "模型加载失败，请先运行: scripts/mediapipe/download_models.sh\n";
+        std::cerr << "模型加载失败。请先运行:\n"
+                  << "  scripts/mediapipe/download_official_model.sh\n"
+                  << "  scripts/mediapipe/build_official_x86.sh\n";
         return 1;
     }
     recognizer.SetNumThreads(4);

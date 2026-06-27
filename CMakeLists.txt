@@ -22,6 +22,7 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -O3 -fexceptions -frtti")
 
 option(BUILD_FOR_ANDROID "Build for Android platform" ON)
 option(ALG_RTMO_MNN "Build RTMO MNN backend (rtmo_mnn_main)" ON)
+option(ALG_MEDIAPIPE_OFFICIAL "Use official MediaPipe Tasks C API for gesture recognizer" ON)
 if(BUILD_FOR_ANDROID)
     option(ALG_RTMO_MNN_GPU "Use MNN Vulkan GPU on Android" ON)
 else()
@@ -51,6 +52,55 @@ function(alg_set_demo_bin target subdir)
         ALG_DEMO_DATASET_DIR="${CMAKE_SOURCE_DIR}/demo_dataset"
     )
 endfunction()
+
+if(BUILD_FOR_ANDROID)
+    set(ALG_MEDIAPIPE_LIB_SUBDIR "android_armeabi-v7a")
+else()
+    set(ALG_MEDIAPIPE_LIB_SUBDIR "x86")
+endif()
+
+set(ALG_MEDIAPIPE_READY OFF)
+set(ALG_MEDIAPIPE_INC_DIR "${CMAKE_SOURCE_DIR}/3rdparty/mediapipe/include")
+set(ALG_MEDIAPIPE_LIB_DIR "${CMAKE_SOURCE_DIR}/3rdparty/mediapipe/lib/${ALG_MEDIAPIPE_LIB_SUBDIR}")
+set(ALG_MEDIAPIPE_SO "${ALG_MEDIAPIPE_LIB_DIR}/libgesture_recognizer.so")
+
+if(ALG_MEDIAPIPE_OFFICIAL)
+    if(EXISTS "${ALG_MEDIAPIPE_SO}")
+        set(ALG_MEDIAPIPE_READY ON)
+        message(STATUS "MediaPipe official: ${ALG_MEDIAPIPE_SO}")
+    else()
+        message(WARNING "MediaPipe official .so not found at ${ALG_MEDIAPIPE_SO}; run scripts/mediapipe/build_official_x86.sh")
+    endif()
+endif()
+
+set(ALG_GESTURE_RECOGNIZER_SRC
+    src/mediapipe/hand_types.cpp
+    src/mediapipe/gesture_recognizer_api.cpp
+    src/mediapipe/mp_result_converter.cpp
+)
+
+if(NOT BUILD_FOR_ANDROID)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(OPENCV4 QUIET opencv4)
+    endif()
+    if(OPENCV4_FOUND)
+        message(STATUS "MediaPipe gesture: link system OpenCV ${OPENCV4_VERSION}")
+    else()
+        message(FATAL_ERROR "MediaPipe gesture (x86) requires pkg-config opencv4 (sudo apt install libopencv-dev)")
+    endif()
+
+    function(alg_gesture_use_system_opencv target)
+        # BEFORE + non-SYSTEM: must precede global include_directories(3rdparty/opencv_x86).
+        # Do not use PkgConfig::IMPORTED_TARGET here — it adds -isystem paths that lose to -I 3rdparty.
+        target_include_directories(${target} BEFORE PRIVATE ${OPENCV4_INCLUDE_DIRS})
+        target_compile_options(${target} PRIVATE ${OPENCV4_CFLAGS_OTHER})
+        target_link_directories(${target} PRIVATE ${OPENCV4_LIBDIR})
+        foreach(_opencv_lib IN LISTS OPENCV4_LIBRARIES)
+            target_link_libraries(${target} PRIVATE ${OPENCV4_LIBDIR}/lib${_opencv_lib}.so)
+        endforeach()
+    endfunction()
+endif()
 
 if(BUILD_FOR_ANDROID)
     message(STATUS "==> Build for Android")
@@ -169,6 +219,12 @@ include_directories(
     ${NCNN_INCLUDE_DIR}
 )
 
+if(ALG_MEDIAPIPE_OFFICIAL)
+    if(EXISTS "${ALG_MEDIAPIPE_INC_DIR}/mediapipe/tasks/c/vision/gesture_recognizer/gesture_recognizer.h")
+        include_directories(${ALG_MEDIAPIPE_INC_DIR})
+    endif()
+endif()
+
 if(BUILD_FOR_ANDROID)
     find_library(log-lib log)
     find_library(android-lib android)
@@ -243,13 +299,21 @@ if(BUILD_FOR_ANDROID)
         src/face/face_recognize_mbf.cpp
         src/face/face_genderage.cpp
     )
-    add_library(gesture_recognizer_api SHARED
-        src/mediapipe/hand_types.cpp
-        src/mediapipe/hand_landmark_detect.cpp
-        src/mediapipe/hand_landmarker.cpp
-        src/mediapipe/gesture_classifier.cpp
-        src/mediapipe/gesture_recognizer_api.cpp
-    )
+    if(ALG_MEDIAPIPE_OFFICIAL AND ALG_MEDIAPIPE_READY)
+        add_library(gesture_recognizer_api SHARED
+            ${ALG_GESTURE_RECOGNIZER_SRC}
+        )
+        target_link_libraries(gesture_recognizer_api PRIVATE "${ALG_MEDIAPIPE_SO}")
+        set_target_properties(gesture_recognizer_api PROPERTIES
+            BUILD_RPATH "${ALG_MEDIAPIPE_LIB_DIR}"
+            INSTALL_RPATH "${ALG_MEDIAPIPE_LIB_DIR}"
+        )
+        target_link_libraries(gesture_recognizer_api
+            PRIVATE
+            ${OpenCV_LIBRARIES}
+            ${EXTRA_LIBS}
+        )
+    endif()
     if(ALG_RTMO_MNN AND ALG_RTMO_MNN_READY)
         add_library(rtmo_mnn_api SHARED
             src/pose/rtmo_mnn_api.cpp
@@ -307,13 +371,18 @@ else()
         src/face/face_recognize_mbf.cpp
         src/face/face_genderage.cpp
     )
-    add_library(gesture_recognizer_api SHARED
-        src/mediapipe/hand_types.cpp
-        src/mediapipe/hand_landmark_detect.cpp
-        src/mediapipe/hand_landmarker.cpp
-        src/mediapipe/gesture_classifier.cpp
-        src/mediapipe/gesture_recognizer_api.cpp
-    )
+    if(ALG_MEDIAPIPE_OFFICIAL AND ALG_MEDIAPIPE_READY)
+        add_library(gesture_recognizer_api SHARED
+            ${ALG_GESTURE_RECOGNIZER_SRC}
+        )
+        target_link_libraries(gesture_recognizer_api PRIVATE "${ALG_MEDIAPIPE_SO}")
+        set_target_properties(gesture_recognizer_api PROPERTIES
+            BUILD_RPATH "${ALG_MEDIAPIPE_LIB_DIR}"
+            INSTALL_RPATH "${ALG_MEDIAPIPE_LIB_DIR}"
+        )
+        target_link_libraries(gesture_recognizer_api PRIVATE OpenMP::OpenMP_CXX)
+        alg_gesture_use_system_opencv(gesture_recognizer_api)
+    endif()
 endif()
 
 # target_link_libraries(pose_detector_api
@@ -341,12 +410,6 @@ if(NOT BUILD_FOR_ANDROID)
         ${EXTRA_LIBS}
         OpenMP::OpenMP_CXX
     )
-    target_link_libraries(gesture_recognizer_api
-        PRIVATE
-        ${OpenCV_LIBRARIES}
-        ${EXTRA_LIBS}
-        OpenMP::OpenMP_CXX
-    )
 else()
     target_link_libraries(pose_detector_api
         PRIVATE
@@ -360,11 +423,6 @@ else()
         ${EXTRA_LIBS}
     )
     target_link_libraries(face_detect_api
-        PRIVATE
-        ${OpenCV_LIBRARIES}
-        ${EXTRA_LIBS}
-    )
-    target_link_libraries(gesture_recognizer_api
         PRIVATE
         ${OpenCV_LIBRARIES}
         ${EXTRA_LIBS}
@@ -562,17 +620,22 @@ else()
         OpenMP::OpenMP_CXX
     )
 
-    add_executable(gesture_recognizer_main
-        workspace/mediapipe/gesture_recognizer_main.cpp
-    )
-    alg_set_demo_bin(gesture_recognizer_main mediapipe)
-    target_link_libraries(gesture_recognizer_main
-        PRIVATE
-        gesture_recognizer_api
-        ${OpenCV_LIBRARIES}
-        ncnn
-        OpenMP::OpenMP_CXX
-    )
+    if(ALG_MEDIAPIPE_OFFICIAL AND ALG_MEDIAPIPE_READY)
+        add_executable(gesture_recognizer_main
+            workspace/mediapipe/gesture_recognizer_main.cpp
+        )
+        alg_set_demo_bin(gesture_recognizer_main mediapipe)
+        set_target_properties(gesture_recognizer_main PROPERTIES
+            BUILD_RPATH "${ALG_MEDIAPIPE_LIB_DIR};\$ORIGIN/../../lib"
+            INSTALL_RPATH "${ALG_MEDIAPIPE_LIB_DIR};\$ORIGIN/../../lib"
+        )
+        target_link_libraries(gesture_recognizer_main
+            PRIVATE
+            gesture_recognizer_api
+            OpenMP::OpenMP_CXX
+        )
+        alg_gesture_use_system_opencv(gesture_recognizer_main)
+    endif()
 
 endif()
 
@@ -680,25 +743,13 @@ endif()
 set(OUTPUT_DIR_GESTURE_RECOGNIZER ${CMAKE_BINARY_DIR}/output_gesture_recognizer_${ALG_OUTPUT_SUFFIX})
 file(MAKE_DIRECTORY ${OUTPUT_DIR_GESTURE_RECOGNIZER})
 
-add_custom_command(TARGET gesture_recognizer_api POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:gesture_recognizer_api> ${OUTPUT_DIR_GESTURE_RECOGNIZER}
-)
-
-if(BUILD_FOR_ANDROID)
+if(ALG_MEDIAPIPE_OFFICIAL AND ALG_MEDIAPIPE_READY)
     add_custom_command(TARGET gesture_recognizer_api POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib/*.a
-        ${OUTPUT_DIR_GESTURE_RECOGNIZER}
+        COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:gesture_recognizer_api> ${OUTPUT_DIR_GESTURE_RECOGNIZER}
     )
     add_custom_command(TARGET gesture_recognizer_api POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencv-mobile-4.11.0-android/sdk/native/staticlibs/armeabi-v7a/*.a
-        ${OUTPUT_DIR_GESTURE_RECOGNIZER}
-    )
-else()
-    add_custom_command(TARGET gesture_recognizer_api POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
+        ${ALG_MEDIAPIPE_SO}
         ${OUTPUT_DIR_GESTURE_RECOGNIZER}
     )
 endif()
