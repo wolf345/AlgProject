@@ -609,8 +609,8 @@ int main(int argc, char **argv)
     std::string bin_path;
     if (backend == PeopleCountingBackend::NanoDet)
     {
-        param_path = model_dir + "nanodet-plus-260529-op.param";
-        bin_path = model_dir + "nanodet-plus-260529-op.bin";
+        param_path = model_dir + "nanodet-plus-20260618-op.param";
+        bin_path = model_dir + "nanodet-plus-20260618-op.bin";
     }
     else
     {

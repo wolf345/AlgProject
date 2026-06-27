@@ -154,6 +154,7 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/include/common
     ${CMAKE_CURRENT_SOURCE_DIR}/include/face
     ${CMAKE_CURRENT_SOURCE_DIR}/include/hand
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/mediapipe
     ${CMAKE_CURRENT_SOURCE_DIR}/include/person_detect
     ${CMAKE_CURRENT_SOURCE_DIR}/include/pose
     ${CMAKE_CURRENT_SOURCE_DIR}/include/scene
@@ -242,6 +243,13 @@ if(BUILD_FOR_ANDROID)
         src/face/face_recognize_mbf.cpp
         src/face/face_genderage.cpp
     )
+    add_library(gesture_recognizer_api SHARED
+        src/mediapipe/hand_types.cpp
+        src/mediapipe/hand_landmark_detect.cpp
+        src/mediapipe/hand_landmarker.cpp
+        src/mediapipe/gesture_classifier.cpp
+        src/mediapipe/gesture_recognizer_api.cpp
+    )
     if(ALG_RTMO_MNN AND ALG_RTMO_MNN_READY)
         add_library(rtmo_mnn_api SHARED
             src/pose/rtmo_mnn_api.cpp
@@ -299,6 +307,13 @@ else()
         src/face/face_recognize_mbf.cpp
         src/face/face_genderage.cpp
     )
+    add_library(gesture_recognizer_api SHARED
+        src/mediapipe/hand_types.cpp
+        src/mediapipe/hand_landmark_detect.cpp
+        src/mediapipe/hand_landmarker.cpp
+        src/mediapipe/gesture_classifier.cpp
+        src/mediapipe/gesture_recognizer_api.cpp
+    )
 endif()
 
 # target_link_libraries(pose_detector_api
@@ -326,6 +341,12 @@ if(NOT BUILD_FOR_ANDROID)
         ${EXTRA_LIBS}
         OpenMP::OpenMP_CXX
     )
+    target_link_libraries(gesture_recognizer_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+        OpenMP::OpenMP_CXX
+    )
 else()
     target_link_libraries(pose_detector_api
         PRIVATE
@@ -339,6 +360,11 @@ else()
         ${EXTRA_LIBS}
     )
     target_link_libraries(face_detect_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+    )
+    target_link_libraries(gesture_recognizer_api
         PRIVATE
         ${OpenCV_LIBRARIES}
         ${EXTRA_LIBS}
@@ -536,6 +562,18 @@ else()
         OpenMP::OpenMP_CXX
     )
 
+    add_executable(gesture_recognizer_main
+        workspace/mediapipe/gesture_recognizer_main.cpp
+    )
+    alg_set_demo_bin(gesture_recognizer_main mediapipe)
+    target_link_libraries(gesture_recognizer_main
+        PRIVATE
+        gesture_recognizer_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
 endif()
 
 
@@ -636,6 +674,32 @@ else()
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
         ${OUTPUT_DIR_FACE_DETECT}
+    )
+endif()
+
+set(OUTPUT_DIR_GESTURE_RECOGNIZER ${CMAKE_BINARY_DIR}/output_gesture_recognizer_${ALG_OUTPUT_SUFFIX})
+file(MAKE_DIRECTORY ${OUTPUT_DIR_GESTURE_RECOGNIZER})
+
+add_custom_command(TARGET gesture_recognizer_api POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:gesture_recognizer_api> ${OUTPUT_DIR_GESTURE_RECOGNIZER}
+)
+
+if(BUILD_FOR_ANDROID)
+    add_custom_command(TARGET gesture_recognizer_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn-20250503-android-vulkan/armeabi-v7a/lib/*.a
+        ${OUTPUT_DIR_GESTURE_RECOGNIZER}
+    )
+    add_custom_command(TARGET gesture_recognizer_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencv-mobile-4.11.0-android/sdk/native/staticlibs/armeabi-v7a/*.a
+        ${OUTPUT_DIR_GESTURE_RECOGNIZER}
+    )
+else()
+    add_custom_command(TARGET gesture_recognizer_api POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
+        ${OUTPUT_DIR_GESTURE_RECOGNIZER}
     )
 endif()
 
