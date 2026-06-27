@@ -4,7 +4,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-MP_ROOT="${MP_ROOT:-${HOME}/src/mediapipe}"
+MP_ROOT="${MP_ROOT:-${ROOT_DIR}/mediapipe}"
+if [[ ! -d "${MP_ROOT}" ]]; then
+    MP_ROOT="${HOME}/src/mediapipe"
+fi
 PLATFORM="${1:-x86}"
 
 case "${PLATFORM}" in

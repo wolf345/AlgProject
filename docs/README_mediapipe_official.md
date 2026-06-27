@@ -49,13 +49,19 @@ cv::Mat(BGR) → RGB → MpImage → gesture_recognizer_recognize_image()
 ```
 AlgProject/
 ├── mediapipe/                          # MediaPipe 源码（git clone v0.10.21）
+│   └── third_party/
+│       ├── opencv_linux.BUILD          # PC apt OpenCV（include/opencv4）
+│       └── opencv_android_mobile.BUILD # Android opencv-mobile 静态库 + OpenMP
 ├── tools/bin/bazelisk                  # Bazelisk 可执行文件
-├── 3rdparty/mediapipe/
-│   ├── include/mediapipe/tasks/c/      # 官方 C API 头文件
-│   └── lib/
-│       ├── x86/libgesture_recognizer.so
-│       ├── android_arm64-v8a/...
-│       └── android_armeabi-v7a/...
+├── 3rdparty/
+│   ├── opencv-mobile-4.11.0-android/   # Android Bazel 用（静态库，勿删）
+│   ├── android-ndk-r27c-linux/         # Android NDK（建议 r26d，r27 可用）
+│   └── mediapipe/
+│       ├── include/mediapipe/tasks/c/  # 官方 C API 头文件
+│       └── lib/
+│           ├── x86/libgesture_recognizer.so
+│           ├── android_arm64-v8a/libgesture_recognizer.so
+│           └── android_armeabi-v7a/libgesture_recognizer.so
 ├── models/mediapipe/
 │   └── gesture_recognizer.task         # 官方模型（单文件）
 ├── include/mediapipe/
@@ -90,7 +96,11 @@ AlgProject/
 | 构建工具 | git, curl, wget, python3, build-essential, pkg-config |
 | Python | `numpy`（`pip3 install --user numpy`） |
 | 磁盘 | MediaPipe 首次 Bazel 编译约需数 GB 缓存空间 |
-| 网络 | 需能访问 `releases.bazel.build`、`github.com`（首次编译） |
+| 网络 | 需能访问 `releases.bazel.build`、`github.com`（PC 首次编译） |
+| PC OpenCV | **apt 系统 OpenCV 4.x**（`/usr/include/opencv4`，见步骤 4） |
+| Android OpenCV | 本地 **`3rdparty/opencv-mobile-4.11.0-android`**（不下载官方 zip） |
+| Android NDK | `3rdparty/android-ndk-r27c-linux`（MediaPipe 官方推荐 r18–r26，r27 本仓库已验证可用） |
+| Android SDK | `$HOME/Android/Sdk`（Android Studio 安装即可） |
 
 ---
 
@@ -205,16 +215,50 @@ bazelisk build -c opt --define MEDIAPIPE_DISABLE_GPU=1 \
 
 ---
 
-### 步骤 4：配置 OpenCV（MediaPipe Bazel 依赖）
+### 步骤 4：配置 PC OpenCV（apt 方案，推荐）
+
+AlgProject **不跑** `setup_opencv.sh` 源码编译 OpenCV，而是用系统 apt 包 + Bazel `linux_opencv` 指向 `/usr`。
+
+#### 4.1 安装 apt OpenCV 开发包
 
 ```bash
-cd "$MP_ROOT"
-bash ./setup_opencv.sh
+sudo apt-get install -y \
+  libopencv-core-dev libopencv-imgproc-dev libopencv-video-dev \
+  libopencv-imgcodecs-dev libopencv-videoio-dev libopencv-contrib-dev
 ```
 
-会修改 `WORKSPACE` 并编译 OpenCV，**耗时较长**，一般只需执行一次。
+**检查点：**
 
-**检查点：** 不再报 `opencv2/core/version.hpp: No such file`。
+```bash
+ls /usr/include/opencv4/opencv2/opencv.hpp
+```
+
+#### 4.2 确认 WORKSPACE 中 `linux_opencv` 指向 `/usr`
+
+`mediapipe/WORKSPACE` 中应为（本仓库已改好）：
+
+```python
+new_local_repository(
+    name = "linux_opencv",
+    build_file = "@//third_party:opencv_linux.BUILD",
+    path = "/usr",
+)
+```
+
+若仍是 `path = "/usr/local"`，说明走了源码 OpenCV 方案，需改回 `/usr` 或改用 apt。
+
+#### 4.3 确认 `opencv_linux.BUILD` 启用 OpenCV 4 头文件
+
+`mediapipe/third_party/opencv_linux.BUILD` 中 **不要** 注释掉 `include/opencv4/` 行（本仓库已改好）：
+
+```python
+hdrs = glob(["include/opencv4/opencv2/**/*.h*"]),
+includes = ["include/opencv4/"],
+```
+
+`build_official_x86.sh` 启动时会自动检查上述两项，未通过会直接报错退出。
+
+> **注意：** demo 运行时只能加载 **一套** OpenCV。CMake 已用 `alg_gesture_use_system_opencv()` 链 apt `.so`，避免与 `3rdparty/opencv_x86` 混用导致 segfault。验证：`ldd gesture_recognizer_main | grep opencv` 应只有 `.4.2` 等系统库，无 `.407`。
 
 ---
 
@@ -331,40 +375,111 @@ bash scripts/mediapipe/test_gesture.sh /path/to/image.jpg
 
 ---
 
-## 5. Android 移植步骤（PC 验证通过后）
+## 5. Android 移植步骤
 
-### 5.1 环境
+### 5.1 前置条件
 
-```bash
-export ANDROID_NDK_HOME=~/project/7_mmpose/AlgProject/3rdparty/android-ndk-r27c-linux
-export ANDROID_HOME=$HOME/Android/Sdk
-export MP_ROOT=~/project/7_mmpose/AlgProject/mediapipe
-export PATH=~/project/7_mmpose/AlgProject/tools/bin:$PATH
+| 依赖 | 路径 / 说明 |
+|------|-------------|
+| NDK | `3rdparty/android-ndk-r27c-linux`，`export ANDROID_NDK_HOME=...` |
+| SDK | `$HOME/Android/Sdk`，`export ANDROID_HOME=...` |
+| OpenCV | `3rdparty/opencv-mobile-4.11.0-android`（AlgProject 已有，含 arm64-v8a / armeabi-v7a 静态库） |
+| MediaPipe 源码 | `mediapipe/`（v0.10.21） |
+| Bazelisk | `tools/bin/bazelisk` |
 
-cd "$MP_ROOT"
-bash ./setup_android_sdk_and_ndk.sh
-```
-
-### 5.2 交叉编译
+**环境变量（建议写入 shell 或脚本）：**
 
 ```bash
 cd ~/project/7_mmpose/AlgProject
 
-# arm64-v8a
+export MP_ROOT="$(pwd)/mediapipe"
+export ANDROID_NDK_HOME="$(pwd)/3rdparty/android-ndk-r27c-linux"
+export ANDROID_HOME="$HOME/Android/Sdk"
+export PATH="$(pwd)/tools/bin:$PATH"
+export JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64   # 必须是 JDK
+```
+
+### 5.2 WORKSPACE 补丁（首次 Android 编译前）
+
+`setup_android_sdk_and_ndk.sh` 在已设置 `ANDROID_HOME` + `ANDROID_NDK_HOME` 时会**直接退出**，不会写入 WORKSPACE。  
+`build_official_android.sh` 会自动追加以下段（若尚未存在）：
+
+```python
+# --- AlgProject: android SDK/NDK for Bazel ---
+android_sdk_repository(name = "androidsdk", path = ".../Android/Sdk")
+android_ndk_repository(name = "androidndk", api_level = 21, path = ".../android-ndk-r27c-linux")
+bind(name = "android/crosstool", actual = "@androidndk//:toolchain")
+```
+
+**Android OpenCV：** 使用本地 opencv-mobile，**不**从 GitHub 下载 `opencv-4.10.0-android-sdk.zip`。  
+`mediapipe/WORKSPACE` 中 `android_opencv` 应为：
+
+```python
+new_local_repository(
+    name = "android_opencv",
+    build_file = "@//third_party:opencv_android_mobile.BUILD",
+    path = ".../3rdparty/opencv-mobile-4.11.0-android",
+)
+```
+
+对应 BUILD 文件 `mediapipe/third_party/opencv_android_mobile.BUILD` 会链接静态 `.a`，并加 **OpenMP** 选项（与 opencv-mobile CMake 一致）：
+
+```
+-fopenmp -static-openmp
+```
+
+若链接报 `__kmpc_*` / `omp_*` undefined symbol，确认 BUILD 中已有上述 `linkopts`。
+
+### 5.3 交叉编译
+
+**同一时刻只跑一个 Bazel 构建**（不要 nohup 多开，否则会 `Another command is running` 或卡在 Analyzing）。
+
+```bash
+cd ~/project/7_mmpose/AlgProject
+
+# arm64-v8a（64 位）
 bash scripts/mediapipe/build_official_android.sh android_arm64
 
-# armeabi-v7a
+# armeabi-v7a（32 位）
 bash scripts/mediapipe/build_official_android.sh android_arm
 ```
 
-产物路径：
+脚本会依次：
 
-```
-3rdparty/mediapipe/lib/android_arm64-v8a/libgesture_recognizer.so
-3rdparty/mediapipe/lib/android_armeabi-v7a/libgesture_recognizer.so
+1. 检查 `opencv-mobile-4.11.0-android` 存在  
+2. 确保 WORKSPACE 含 `androidsdk` + `androidndk`  
+3. 终止已有 gesture 构建并 `bazelisk shutdown`  
+4. `bazelisk build --config=android_arm64|android_arm`（**不要**加 `MEDIAPIPE_DISABLE_GPU=1`，会与 Android 配置冲突）  
+5. `install_to_3rdparty.sh` 安装到 `3rdparty/mediapipe/lib/`
+
+**耗时：** 某 ABI 首次约 30min～1h+（与 PC 类似）；换 ABI 或增量 rebuild 通常更快（约 2min 量级，依赖缓存）。
+
+**检查点：**
+
+```bash
+ls -lh 3rdparty/mediapipe/lib/android_arm64-v8a/libgesture_recognizer.so
+ls -lh 3rdparty/mediapipe/lib/android_armeabi-v7a/libgesture_recognizer.so
 ```
 
-### 5.3 AlgProject Android 编译
+**手动 Bazel（等价）：**
+
+```bash
+cd "$MP_ROOT"
+bazelisk build -c opt --config=android_arm64 \
+  //mediapipe/tasks/c/vision/gesture_recognizer:libgesture_recognizer.so
+cd ~/project/7_mmpose/AlgProject
+bash scripts/mediapipe/install_to_3rdparty.sh android_arm64
+```
+
+**WORKSPACE / OpenCV 源变更后建议清缓存：**
+
+```bash
+cd "$MP_ROOT"
+bazelisk shutdown
+bazelisk clean --expunge
+```
+
+### 5.4 AlgProject Android 编译
 
 使用对应 CMakeLists：
 
@@ -373,12 +488,23 @@ bash scripts/mediapipe/build_official_android.sh android_arm
 
 需确保 CMake 中 `ALG_MEDIAPIPE_LIB_SUBDIR` 与 ABI 目录一致，并链接对应 `.so`。
 
-### 5.4 Android 部署注意
+### 5.5 Android 部署注意
 
-- `gesture_recognizer.task` 需打进 APK assets 或拷贝到可读绝对路径
-- Tasks C API 在 NDK 侧主要为 **CPU** 推理
-- JNI 层继续封装 `GestureRecognizerAPI`，Init 传入 `.task` 绝对路径
-- 运行前确保 `libgesture_recognizer.so` 与 `libgesture_recognizer_api.so` 均被加载
+- `gesture_recognizer.task` 需打进 APK assets 或拷贝到可读绝对路径  
+- 按 ABI 加载对应目录下的 `libgesture_recognizer.so`（与 `libgesture_recognizer_api.so` 一起打包）  
+- **Tasks C API 无 GPU delegate 字段**，运行时默认 **CPU**；`.so` 内可含 GPU 代码，但 AlgProject 封装 `SetUseGPU()` 为 no-op  
+- JNI 层继续封装 `GestureRecognizerAPI`，`Init()` 传入 `.task` 绝对路径  
+
+### 5.6 Android 常见问题
+
+| 现象 | 处理 |
+|------|------|
+| `Another command (pid=...) is running` | 勿并行构建；`pkill -f bazelisk` + `cd $MP_ROOT && bazelisk shutdown` 后重试 |
+| 长时间 `Analyzing ... (0 packages loaded)` | 多进程死锁或网络拉依赖失败；shutdown 后单进程重跑；必要时 VPN |
+| 下载 `opencv-4.10.0-android-sdk.zip` 失败 | 确认 WORKSPACE 已改为本地 `opencv-mobile` + `opencv_android_mobile.BUILD` |
+| `cc_toolchain_suite ... arm64-v8a` | WORKSPACE 缺少 `android_ndk_repository` / `bind(android/crosstool)` |
+| `__kmpc_*` / `omp_*` undefined symbol | `opencv_android_mobile.BUILD` 加 `-fopenmp -static-openmp` |
+| `Ignoring JAVA_HOME... JRE` | `JAVA_HOME` 指向 JDK 11/17，不是 JRE |
 
 ---
 
@@ -438,11 +564,13 @@ ncnn 移植代码在 `src/mediapipe/archive/`，包括：
 - [ ] `bazelisk version` 输出 `Build label: 6.5.0`
 - [ ] `$MP_ROOT` 下 `hello_world` 或 `gesture_recognizer_test` 通过
 - [ ] `3rdparty/mediapipe/lib/x86/libgesture_recognizer.so` 存在
+- [ ] （Android）`lib/android_arm64-v8a/`、`lib/android_armeabi-v7a/` 各有一份 `.so`
+- [ ] `3rdparty/opencv-mobile-4.11.0-android` 存在
 - [ ] `models/mediapipe/gesture_recognizer.task` 存在
 - [ ] `cmake ..` 无 `.so not found` 警告
 - [ ] `gesture_recognizer_main` 编译成功
 - [ ] demo 输出 `_gesture.jpg` 且手势名合理
-- [ ] （可选）Android 真机加载 `.so` + `.task` 测试
+- [ ] （可选）Android 真机加载对应 ABI 的 `.so` + `.task` 测试
 
 ---
 
@@ -452,11 +580,14 @@ ncnn 移植代码在 `src/mediapipe/archive/`，包括：
 |------|------|------|
 | `bazelisk version` 无输出 | 首次下载 Bazel 6.5.0 | 开 `BAZELISK_LOG=debug`，等 2～5 分钟 |
 | Bazel 下载 GitHub 依赖 timeout | 网络不通 | 换网络/代理后重跑（有缓存） |
-| `opencv2/...` not found | 未跑 setup_opencv | `cd $MP_ROOT && bash ./setup_opencv.sh` |
+| `opencv2/...` not found（PC） | 未装 apt OpenCV 或 BUILD 未改 | 步骤 4.1～4.3；**不要**只跑 `setup_opencv.sh` |
+| demo segfault / `missing output array` | 加载两套 OpenCV（apt + 3rdparty） | `ldd gesture_recognizer_main \| grep opencv` 只应见系统 4.2 |
 | cmake 警告 `.so not found` | 未完成步骤 5 | 跑 `build_official_x86.sh` |
-| 运行 demo 找不到 `.so` | RPATH/LD_LIBRARY_PATH | 设置 `LD_LIBRARY_PATH=../3rdparty/mediapipe/lib/x86:./lib` |
+| 运行 demo 找不到 `.so` | RPATH/LD_LIBRARY_PATH | `LD_LIBRARY_PATH=../3rdparty/mediapipe/lib/x86:./lib` |
 | 脚本找错 mediapipe 路径 | 未设 MP_ROOT | `export MP_ROOT=$(pwd)/mediapipe` |
 | `Ignoring JAVA_HOME... JRE` | JAVA_HOME 指向 JRE | 改为 JDK 11/17 路径 |
+| Android `Another command is running` | 并行 Bazel | 见 §5.6 |
+| Android OpenMP 链接错误 | opencv-mobile 需 OpenMP | 见 `opencv_android_mobile.BUILD` |
 | 手势名与 Python demo 不一致 | 阈值/图片差异 | 调 `gesture_threshold`、换同一张图对比 |
 
 ---
@@ -467,7 +598,7 @@ ncnn 移植代码在 `src/mediapipe/archive/`，包括：
 |------|------|
 | `scripts/mediapipe/download_official_model.sh` | 下载 `gesture_recognizer.task` |
 | `scripts/mediapipe/build_official_x86.sh` | PC Bazel 编译 + 安装 3rdparty |
-| `scripts/mediapipe/build_official_android.sh` | Android Bazel 交叉编译 + 安装 |
+| `scripts/mediapipe/build_official_android.sh` | Android Bazel（`android_arm64` / `android_arm`）+ 安装 |
 | `scripts/mediapipe/install_to_3rdparty.sh` | 仅复制已编译 `.so` + 头文件 |
 | `scripts/mediapipe/install_headers_only.sh` | 仅复制头文件（不能替代 .so） |
 | `scripts/mediapipe/test_gesture.sh` | 一键 cmake + 跑 demo |
@@ -488,14 +619,25 @@ ncnn 移植代码在 `src/mediapipe/archive/`，包括：
 
 ## 11. 最短路径摘要
 
+**PC x86：**
+
 ```
-1. 装 JDK 11 + 系统依赖
+1. 装 JDK 11 + apt OpenCV 开发包
 2. tools/bin/bazelisk + bazelisk version（等到 6.5.0）
 3. clone mediapipe@v0.10.21 → export MP_ROOT
-4. setup_opencv.sh
+4. 确认 opencv_linux.BUILD + WORKSPACE linux_opencv=/usr
 5. build_official_x86.sh
 6. download_official_model.sh
-7. cmake + make gesture_recognizer_main
-8. 设 LD_LIBRARY_PATH，跑 demo
-9. （可选）build_official_android.sh + JNI
+7. cmake -DBUILD_FOR_ANDROID=OFF -DALG_MEDIAPIPE_OFFICIAL=ON && make gesture_recognizer_main
+8. LD_LIBRARY_PATH=../3rdparty/mediapipe/lib/x86:./lib，跑 demo
+```
+
+**Android（arm64 + v7）：**
+
+```
+1. 确认 3rdparty/opencv-mobile-4.11.0-android、android-ndk、Android/Sdk
+2. export MP_ROOT / ANDROID_NDK_HOME / ANDROID_HOME / PATH
+3. build_official_android.sh android_arm64
+4. build_official_android.sh android_arm
+5. 产物在 3rdparty/mediapipe/lib/android_* / JNI 集成
 ```
