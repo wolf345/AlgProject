@@ -1,0 +1,2 @@
+models/face/mivolo-v2-d1-384-opt.bin filter=lfs diff=lfs merge=lfs -text
+models/face/intermediate/mivolo/mivolo-v2-d1-384.onnx filter=lfs diff=lfs merge=lfs -text
