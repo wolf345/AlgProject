@@ -85,6 +85,10 @@ demo_dataset_*/
 /weights/
 .__convert_external_data.bin
 
+# Too large for the free Gitee quota; keep these on disk only
+/models/
+/3rdparty/android-ndk-r27c-linux/
+
 # Images and video
 *.png
 *.jpg
