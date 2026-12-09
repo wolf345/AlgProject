@@ -21,7 +21,7 @@ models/
 └── tools/                # onnx2ncnn、optimize
 ```
 
-仓库里放的是原始 ONNX 和上面这些推理文件。`pnnx`、`sim`、`cache`、`archive` 这类中间产物没有入库。MiVOLO 的 `.bin` 和原始 ONNX 走 Git LFS，见仓库根目录 [README.md](../README.md)。
+仓库里放的是原始 ONNX 和上面这些推理文件。`pnnx`、`sim`、`cache`、`archive` 这类中间转换文件没有入库。MiVOLO 的 `mivolo-v2-d1-384-opt.bin` 和原始 onnx 用 Git LFS 存放，克隆时先执行 `git lfs install`。
 
 ## 各模块部署文件
 

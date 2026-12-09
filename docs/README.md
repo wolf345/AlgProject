@@ -1,6 +1,6 @@
 # 文档索引
 
-仓库入口在 [README.md](../README.md)。这里按模块列算法说明。每个模块的 `README.md` 写输入、预处理、推理、后处理和 demo 入口。权重来源汇总在 [models/README.md](../models/README.md)，脚本索引在 [scripts/README.md](../scripts/README.md)。
+支持的平台、推理后端和模型表在 [README.md](../README.md)。这里按模块列算法流程：输入、预处理、推理、后处理和 demo。权重来源在 [models/README.md](../models/README.md)，脚本在 [scripts/README.md](../scripts/README.md)。
 
 ## 模块
 
