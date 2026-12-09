@@ -15,8 +15,8 @@ bash scripts/mobile_sam/download_models.sh
 cd build_person && cmake --build . --target mobile_sam_main
 
 # 4) 单张 / 文件夹
-./bin/mobile_sam/mobile_sam_main ../demo_dataset/face_dataset/xxx.jpg
-./bin/mobile_sam/mobile_sam_main ../demo_dataset/face_dataset/
+./bin/mobile_sam/mobile_sam_main /path/to/image.jpg
+./bin/mobile_sam/mobile_sam_main /path/to/images/
 
 # 自定义点击点
 PX=500 PY=375 ./bin/mobile_sam/mobile_sam_main bus.jpg

@@ -1,7 +1,6 @@
 # YOLO11-Pose 模型目录（Ultralytics 官方 → ncnn）
 
-本目录存放 **Ultralytics 官方权重** 经 pnnx 转 ncnn 的全流程产物。  
-所有中间文件按 step 保留在 `intermediate/`，便于后续优化、diff 与复现。
+部署文件在 `deploy/`。按下面的步骤自己转换时，中间文件会写到 `intermediate/`，那部分不纳入版本库。
 
 **一键脚本**：`scripts/yolo11_pose/convert_official.sh`（或 `download_models.sh`）  
 **脚本说明**：`scripts/yolo11_pose/README.md`

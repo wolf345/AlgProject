@@ -71,7 +71,7 @@ flowchart TD
 | 比对 | 余弦相似度，默认阈值 **0.4** 判 SAME。两套骨干的特征不能交叉比对 |
 | Demo | 单图打印特征 / 双图 1:1 / 文件夹两两 `pairs.csv` |
 
-### 6. 静默活体（MiniFASNet）
+### 5. 静默活体（MiniFASNet）
 
 | 步骤 | 说明 |
 |------|------|
@@ -81,7 +81,7 @@ flowchart TD
 | 类别 | 0 打印攻击，1 真人，2 屏幕翻拍 |
 | Demo | 图上标注类别和真人概率 |
 
-### 7. 表情、眼镜、口罩
+### 6. 表情、眼镜、口罩
 
 | 步骤 | 说明 |
 |------|------|
@@ -93,7 +93,7 @@ flowchart TD
 | 属性头 | 左眼睁开、右眼睁开、眼镜、口罩、墨镜，各自 sigmoid，阈值 0.5 |
 | Demo | 控制台打印中文类别；图上用英文（OpenCV 不能画中文） |
 
-### 5. 性别年龄
+### 7. 性别年龄
 
 | 步骤 | 说明 |
 |------|------|
@@ -101,7 +101,7 @@ flowchart TD
 | 模型 | `genderage-opt` |
 | 输出 | 性别（M/F）+ 年龄标在图上 |
 
-### 9. FastFace 性别年龄
+### 8. FastFace 性别年龄
 
 | 步骤 | 说明 |
 |------|------|
@@ -110,7 +110,7 @@ flowchart TD
 | 预处理 | RGB，ImageNet 均值方差 |
 | 输出 | 性别 logits，0 女、1 男。年龄是 0–100 岁分布的期望 |
 
-### 10. retail-0013 性别年龄
+### 9. retail-0013 性别年龄
 
 | 步骤 | 说明 |
 |------|------|
@@ -119,7 +119,7 @@ flowchart TD
 | 预处理 | BGR，像素保持 0–255 |
 | 输出 | softmax 性别，顺序女、男。年龄输出乘 100 得到岁数。训练范围大约 18–75 岁 |
 
-### 11. MiVOLO v2 性别年龄
+### 10. MiVOLO v2 性别年龄
 
 | 步骤 | 说明 |
 |------|------|
@@ -129,7 +129,7 @@ flowchart TD
 | 预处理 | RGB，ImageNet 均值方差 |
 | 输出 | 前 2 维性别 logits，模型里 0 是男、1 是女，接口里改成 0 女、1 男。年龄 = raw × 122 + 61 |
 
-### 8. FairFace（人种、性别、年龄段）
+### 11. FairFace（人种、性别、年龄段）
 
 | 步骤 | 说明 |
 |------|------|
@@ -175,7 +175,7 @@ flowchart TD
 | `w600k_mbf-opt` | buffalo_s | WebFace600K 上训练的 MobileFaceNet |
 | `w600k_r50-opt` | buffalo_m、buffalo_l | WebFace600K 上训练的 ResNet50 |
 
-转换脚本在 `scripts/face/convert_*_pnnx.sh`。buffalo_s 从 `../face/models/buffalo_s` 拷贝；`w600k_r50` 从 `buffalo_m.zip` 解出 ONNX 再转。
+仓库里已经带有转好的 ncnn 文件。`scripts/face/convert_*_pnnx.sh` 中，buffalo 系列会调用仓库外的 `../face` 工程，公开克隆不包含这个目录。需要自己重转时，按上表下载 ONNX，再用 pnnx 写到 `models/face/`。FairFace、FastFace、retail-0013、MiVOLO 和静默活体的脚本可以在本仓库里单独运行。
 
 ### MiniFASNet 静默活体
 

@@ -1,7 +1,8 @@
 # face — 人脸检测 / 关键点 / 识别
 
-当前 buffalo_s 模型拷贝与 PC demo 测试入口在本目录。  
-模型目录：`models/face/`（由 `convert_*_pnnx.sh` 从 `../face/models/buffalo_s` 拷贝）。
+PC demo 和模型转换脚本在本目录。部署文件在 `models/face/`，一般直接用仓库里的 ncnn，不必重转。
+
+buffalo 系列的 `convert_*_pnnx.sh` 会调用仓库外的 `../face` 工程，公开克隆里没有这个目录。FairFace、FastFace、retail-0013、MiVOLO、静默活体的脚本只依赖本仓库。算法和来源见 [docs/face/README.md](../../docs/face/README.md)。
 
 | 脚本 | 说明 |
 |------|------|
@@ -28,8 +29,7 @@
 | `test_face_liveness.sh` | 静默活体（MiniFASNetV2 + V1SE） |
 | `test_face_attr.sh` | 表情 + 眼镜/口罩 |
 
-**完整文档**：`docs/face/README.md`（每个开源权重的引入和来源见该文「开源模型引入与来源」）  
-实际 pnnx 转换在 `../face/scripts/`，本目录脚本负责调用并拷贝到 AlgProject。
+**完整文档**：`docs/face/README.md`（每个开源权重的引入和来源见该文「开源模型引入与来源」）
 
 ```bash
 bash scripts/face/convert_1k3d68_pnnx.sh

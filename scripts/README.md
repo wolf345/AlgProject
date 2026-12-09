@@ -15,7 +15,7 @@ scripts/
 ├── face/               # 人脸检测 / 关键点 / 识别             → scripts/face/README.md
 ├── hand/               # 手部检测 + 21 关键点                 → scripts/hand/README.md
 ├── reid/               # 人体 ReID                            → scripts/reid/README.md
-├── person_attr/        # 行人属性 crossroad-0230 / PP-Human   → docs/person_attr/README.md
+├── person_attr/        # 行人属性 crossroad-0230 / PP-Human   → scripts/person_attr/README.md
 ├── pose/               # RTMDet + RTMPose 两阶段               → scripts/pose/README.md
 ├── people_counting/    # 人流量 / 人体检测批量标注              → scripts/people_counting/README.md
 ├── scene/              # 场景变化 / 相似度                    → scripts/scene/README.md
@@ -123,7 +123,7 @@ PX=500 PY=375 bash scripts/mobile_sam/test_mobile_sam.sh bus.jpg
 
 | 脚本                  | 说明                                              |
 | --------------------- | ------------------------------------------------- |
-| `convert_*_pnnx.sh` | 从 face 工程拷贝 buffalo_s 模型到`models/face/` |
+| `convert_*_pnnx.sh` | buffalo 系列依赖仓库外的 `../face`；FairFace 等脚本可单独跑 |
 | `test_face_*.sh`    | 各 face demo 快捷测试                             |
 
 ## pose/ — 两阶段人体姿态

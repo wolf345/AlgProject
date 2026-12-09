@@ -11,7 +11,7 @@ pip install -U ultralytics pnnx ncnn
 bash scripts/yolo11_pose/download_models.sh
 ```
 
-等价于 `convert_official.sh`，从 **Ultralytics 官方权重** 出发，经 TorchScript → pnnx → patch → ncnn，**全部中间产物** 保留在 `models/yolo11_pose/intermediate/`。
+等价于 `convert_official.sh`，从 Ultralytics 官方权重出发，经 TorchScript、pnnx、patch 转到 ncnn。脚本会把中间文件写到 `models/yolo11_pose/intermediate/`，这些文件不纳入版本库。克隆后直接能用的是 `models/yolo11_pose/deploy/`。
 
 详细分步说明见 **[README_official_convert.md](README_official_convert.md)**。
 

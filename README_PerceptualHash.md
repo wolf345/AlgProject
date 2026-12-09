@@ -1,5 +1,9 @@
 # 感知哈希算法 (Perceptual Hashing)
 
+当前工程没有编进 `perceptual_hash.h`。`src/archive/perceptual_hash_demo.cpp` 还在引用它，默认不参与 CMake。正在维护的场景比较是帧差和鲁棒相似度，见 [docs/scene/README.md](docs/scene/README.md)。
+
+下面保留当时的算法说明，方便对照，不能按这里的头文件直接编译。
+
 本项目实现了四种主要的感知哈希算法，用于图像相似性比较、去重和搜索。
 
 ## 算法概述

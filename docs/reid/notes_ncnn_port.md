@@ -1,6 +1,6 @@
 # YOLO26 ReID → ncnn 移植：难度评估与细节备忘
 
-> 面向 AlgProject 中 `yolo26m-reid` / `yolo26n-reid` 的实际落地过程，便于后续复盘和写自己的笔记。
+YOLO26-reid 从 ONNX 转到 ncnn 时改过的层和精度对齐记录。部署用法见 [README.md](README.md)。
 
 ---
 

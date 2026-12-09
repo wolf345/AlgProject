@@ -61,8 +61,8 @@ flowchart TD
 
 | 阶段 | 文件 | 输入尺寸 |
 |------|------|----------|
-| 检测 | `models/pose/person-det-nano-opt` | 320×320 |
-| 姿态 | `models/pose/person-pose-t-opt` | 256×192 |
+| 检测 | `models/pose/person-det-nano` | 320×320 |
+| 姿态 | `models/pose/person-pose-t`（另有 `person-pose-s`） | 256×192 |
 
 ### 来源
 

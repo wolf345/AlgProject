@@ -18,20 +18,11 @@
 
 ```
 AlgProject/
-├── include/                 # 头文件
-│   ├── pose_detect_api.h    # 主要API接口
-│   ├── person_detetct_rtm.h # 人体检测
-│   ├── person_pose_rtm.h    # 姿态估计
-│   └── jitterfilter.h       # 抖动滤波
-├── src/                     # 源文件
-│   ├── pose_detect_api.cpp  # API实现
-│   ├── pose_detect_jni.cpp  # JNI接口
-│   └── ...
-├── java/                    # Java接口
-│   ├── PoseDetectAPI.java   # Java API类
-│   ├── PoseResult.java      # 结果数据类
-│   └── ...
-└── models/                  # 模型文件
+├── include/pose/            # pose_detect_api.h、person_detetct_rtm.h、person_pose_rtm.h
+├── include/common/          # jitterfilter.h
+├── src/pose/                # API 与 JNI
+├── java/                    # PoseDetectAPI.java、PoseResult.java
+└── models/pose/             # person-det-nano、person-pose-t
 ```
 
 ## C++ API
@@ -221,8 +212,8 @@ int main() {
     
     // 初始化模型
     api.set_use_gpu(true);
-    api.init("../models/person-det-nano.param", "../models/person-det-nano.bin",
-             "../models/person-pose-t.param", "../models/person-pose-t.bin");
+    api.init("../models/pose/person-det-nano.param", "../models/pose/person-det-nano.bin",
+             "../models/pose/person-pose-t.param", "../models/pose/person-pose-t.bin");
     
     // 读取图像
     cv::Mat image = cv::imread("test.jpg");
@@ -266,8 +257,8 @@ public class PoseDetectExample {
         api.setMaxPersonAreaRatio(0.8f);
         
         // 初始化模型
-        boolean success = api.init("models/person-det-nano.param", "models/person-det-nano.bin",
-                                  "models/person-pose-t.param", "models/person-pose-t.bin");
+        boolean success = api.init("models/pose/person-det-nano.param", "models/pose/person-det-nano.bin",
+                                  "models/pose/person-pose-t.param", "models/pose/person-pose-t.bin");
         
         if (success) {
             // 获取NV21图像数据
@@ -318,8 +309,8 @@ public class FixedPointPoseDetectExample {
         api.setMaxConsecutiveJumps(10);
         
         // 初始化模型
-        boolean success = api.init("models/person-det-nano.param", "models/person-det-nano.bin",
-                                  "models/person-pose-t.param", "models/person-pose-t.bin");
+        boolean success = api.init("models/pose/person-det-nano.param", "models/pose/person-det-nano.bin",
+                                  "models/pose/person-pose-t.param", "models/pose/person-pose-t.bin");
         
         if (success) {
             // 获取NV21图像数据
@@ -379,8 +370,8 @@ public class BitmapPoseDetectExample {
         api.setMaxPersonAreaRatio(0.8f);
         
         // 初始化模型
-        boolean success = api.init("models/person-det-nano.param", "models/person-det-nano.bin",
-                                  "models/person-pose-t.param", "models/person-pose-t.bin");
+        boolean success = api.init("models/pose/person-det-nano.param", "models/pose/person-det-nano.bin",
+                                  "models/pose/person-pose-t.param", "models/pose/person-pose-t.bin");
         
         if (success) {
             // 获取Bitmap图像

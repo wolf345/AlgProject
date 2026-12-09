@@ -1,5 +1,5 @@
 # Build output directories
-build/
+/build/
 build-*/
 build_*/
 
@@ -114,6 +114,7 @@ __pycache__/
 
 # Third-party build trees and local upstream-git backups
 *_build/
+3rdparty/mnn_x86/build/
 .git-backups/
 
 # Local agent / editor metadata

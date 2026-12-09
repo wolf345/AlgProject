@@ -60,6 +60,7 @@ include/ src/ workspace/
 | MiVOLO 性别年龄 | `face_mivolo_main` | `scripts/face/test_face_mivolo.sh` | 已接入 |
 | 静默活体 | `face_liveness_main` | `scripts/face/test_face_liveness.sh` | 已接入 |
 | 表情 / 眼镜 / 口罩 | `face_attr_main` | `scripts/face/test_face_attr.sh` | 已接入 |
+| FairFace | `face_fairface_main` | `scripts/face/test_face_fairface.sh` | 已接入 |
 | 人体姿态（RTMPose） | `pose_main` | `scripts/pose/test_pose.sh` | 已接入 |
 | RTMO 姿态 | `rtmo_main` / `rtmo_mnn_main` | `scripts/rtmo/test_rtmo*.sh` | 已接入 |
 | YOLO11-Pose | `yolo11_pose_main` | `scripts/yolo11_pose/test_yolo11_pose.sh` | 已接入 |
@@ -67,12 +68,16 @@ include/ src/ workspace/
 | YOLO-World | `yolo_world_main` | `scripts/yolo_world/test_yolo_world.sh` | 已接入 |
 | MobileSAM | `mobile_sam_main` | `scripts/mobile_sam/test_mobile_sam.sh` | 已接入 |
 | 人流量检测 | `people_counting_main` | `scripts/people_counting/test_people_counting.sh` | 已接入 |
-| 行人属性 | `person_attr_main` | `scripts/person_attr/test_person_attr.sh` | 已接入 |
+| 行人属性（路口） | `person_attr_main` | `scripts/person_attr/test_person_attr.sh` | 已接入 |
+| 行人属性（PP-Human） | `paddle_person_attr_main` | `scripts/person_attr/test_paddle_person_attr.sh` | 已接入 |
+| 行人 ReID | `reid_main` | `scripts/reid/` | 已接入 |
+| 手部 21 点 | `hand_pose_main` | `scripts/hand/` | 已接入 |
+| 手势识别 | `gesture_recognizer_main` | `scripts/mediapipe/` | 已有预编译库时接入 |
 | 帧差法 | `frame_diff_main` | `scripts/scene/test_frame_diff.sh` | 已接入 |
 | 场景相似度 | `scene_similarity_test` | `scripts/scene/test_scene_similarity.sh` | 已接入 |
+| 场景去重 / 成对比较 | `scene_dedup_main` / `scene_pairwise_main` | `scripts/scene/` | 已接入 |
 | 鲁棒场景变化 | `robust_scene_change_main` | — | CMake 默认注释 |
-| YOLO-Fastest 人体检测 | — | — | 未接入 CMake |
-| 手部检测 | — | — | 未接入 CMake |
+| YOLO-Fastest 单图检测 | — | — | `yolo_fastest_main` 未接入 CMake |
 
 ---
 
@@ -82,7 +87,7 @@ include/ src/ workspace/
 
 **功能**：SCRFD 人脸检测，输出人脸框 + 5 个关键点，保存可视化结果图。
 
-**模型**：`models/det_500m-opt.param` / `.bin`
+**模型**：`models/face/det_500m-opt.param` / `.bin`
 
 **用法**：
 
@@ -504,15 +509,11 @@ IMG1=a.jpg IMG2=b.jpg THRESHOLD=0.7 FOLDER=demo_dataset/xxx ./scripts/scene/test
 
 ---
 
-## hand/ — 未接入 CMake
+## hand/ — 手部 21 点
 
-### hand_demo.cpp / hand_demo_api.cpp
+`hand_pose_main` 已接入 CMake，模型是 `models/hand/hand_detect_opt_0630` 和 `models/hand/hand-pose-m-opt`。用法见 [docs/hand_pose/README.md](../docs/hand_pose/README.md)。
 
-**功能**：手部检测性能 benchmark（循环 100/1000 次测速），硬编码图片路径，仅供开发调试。
-
-**模型**：`hand_detect_opt_0630` 或 `hand_062502_opt`
-
-**状态**：路径写死、未接入 CMake，使用前需修改源码中的模型和图片路径。
+`hand_demo.cpp` / `hand_demo_api.cpp` 是早期测速程序，图片路径写死，没有加入 CMake。
 
 ---
 

@@ -15,6 +15,8 @@ bash scripts/yolo26_pose/download_models.sh
 
 ## 中间产物
 
+自己跑 `download_models.sh` 之后才会出现，不在版本库里：
+
 - `intermediate/step01_official_pt/` — 官方 `.pt`
 - `intermediate/step02_ncnn/` — `yolo26n-pose_ncnn_model/`
 - `manifest/latest.json` — 转换记录

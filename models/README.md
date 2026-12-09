@@ -6,23 +6,22 @@
 
 ```
 models/
-├── face/                 # 人脸检测 / 关键点 / 识别 / 属性
-├── pose/                 # 人体检测 + 2D 姿态（person-det-nano + person-pose-t/s）
-├── people_counting/      # 人流量（nanodet / yolofast）
-├── person_attr/          # 行人属性 crossroad-0230 / PP-Human
-├── hand/                 # 手部检测 + RTMPose 21 关键点
-├── mediapipe/            # MediaPipe 手掌检测 + 手部关键点 + 手势识别
-├── rtmo/
-│   ├── deploy/           # 运行时模型
-│   ├── intermediate/   # 当前转换中间产物
-│   ├── archive/        # 历史/实验文件（可删）
-│   └── *.py              # 导出与后处理脚本
-├── yolo11_pose/
-│   ├── deploy/           # yolo11n-pose.ncnn.param/.bin
-│   ├── intermediate/   # pnnx 转换中间产物
-│   └── patch_pnnx_pose.py
-└── tools/                # 通用 ncnn 工具（onnx2ncnn、optimize）
+├── face/                 # 检测 / 关键点 / 识别 / 属性；原始 ONNX 在 intermediate/
+├── pose/                 # person-det-nano + person-pose-t/s
+├── rtmo/deploy/          # backbone ncnn/mnn + rtmo_dcc_weights.bin
+├── yolo11_pose/deploy/   # yolo11n-pose.ncnn.*
+├── yolo26_pose/deploy/   # yolo26n-pose.ncnn.*
+├── yolo_world/base/      # yolov8s-worldv2.pt，运行时缓存不入库
+├── mobile_sam/deploy/    # encoder / decoder
+├── people_counting/      # nanodet / yolofast
+├── person_attr/          # crossroad-0230 / PP-Human
+├── hand/                 # 手部检测 + RTMPose 21 点
+├── reid/                 # yolo26n/m-reid
+├── mediapipe/            # gesture_recognizer.task
+└── tools/                # onnx2ncnn、optimize
 ```
+
+仓库里放的是原始 ONNX 和上面这些推理文件。`pnnx`、`sim`、`cache`、`archive` 这类中间产物没有入库。MiVOLO 的 `.bin` 和原始 ONNX 走 Git LFS，见仓库根目录 [README.md](../README.md)。
 
 ## 各模块部署文件
 
