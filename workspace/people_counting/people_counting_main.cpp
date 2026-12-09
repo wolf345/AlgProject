@@ -8,7 +8,7 @@
  *   - 支持 --resume 断点续跑
  *
  * 模型：
- *   nanodet（默认）: nanodet-plus-260529-op
+ *   nanodet（默认）: nanodet-plus-20261109-op
  *   yolofast: person_counting_fastest_coco
  *
  * 编译：make -j people_counting_main
@@ -56,8 +56,14 @@
 
 namespace {
 
-/** 批量跑大数据集时关闭，避免写 vis 图导致磁盘 I/O 过高 */
-constexpr bool kSaveImages = 1;
+/**
+ * 批量大数据集默认不写 vis：省磁盘 I/O，也避免 clone 图与其它分配交错导致 RSS 膨胀。
+ * 需要可视化时改为 true。
+ */
+constexpr bool kSaveImages = true;
+
+/** 无人图是否写空 VOC xml；仅导出有人结果时可关，大幅减少 I/O。 */
+constexpr bool kSaveWithoutXml = false;
 
 bool isDirectory(const std::string &path)
 {
@@ -584,7 +590,7 @@ int main(int argc, char **argv)
         std::cerr << "用法: " << argv[0] << " <输入图片或文件夹> [--resume] [yolofast|nanodet] [输出根目录]\n"
                   << "  文件夹会递归扫描子目录中的 jpg/png/bmp/webp\n"
                   << "  --resume  断点续跑：跳过 processed.txt 中已处理项\n"
-                  << "  nanodet  模型（默认）: models/people_counting/nanodet-plus-260529-op.param(.bin)，单类 person\n"
+                  << "  nanodet  模型（默认）: models/people_counting/nanodet-plus-20261109-op.param(.bin)，单类 person\n"
                   << "  yolofast 模型: models/people_counting/person_counting_fastest_coco.param(.bin)\n"
                   << "  每次新任务在输出根目录下创建 run_时间戳/，run_active 为指向它的链接\n"
                   << "    with_target/xml/    有目标物 VOC 预标注\n"
@@ -615,8 +621,8 @@ int main(int argc, char **argv)
     std::string bin_path;
     if (backend == PeopleCountingBackend::NanoDet)
     {
-        param_path = model_dir + "nanodet-plus-20260618-op.param";
-        bin_path = model_dir + "nanodet-plus-20260618-op.bin";
+        param_path = model_dir + "nanodet-plus-20261109-op.param";
+        bin_path = model_dir + "nanodet-plus-20261109-op.bin";
     }
     else
     {
@@ -775,12 +781,19 @@ int main(int argc, char **argv)
         else
         {
             // 无目标物：仅写 xml，引用原图路径，避免再复制一份图片（30 万张时磁盘 I/O 极大）
-            const std::string out_xml_path = dir_without_xml + "/" + rel_stem + ".xml";
-            ensureParentDirs(out_xml_path);
-            ok = writeEmptyVocXml(out_xml_path, image_filename, image_path, frame.cols, frame.rows,
-                                  depth);
-            if (!ok)
-                std::cerr << "\n保存失败: " << out_xml_path << std::endl;
+            if (kSaveWithoutXml)
+            {
+                const std::string out_xml_path = dir_without_xml + "/" + rel_stem + ".xml";
+                ensureParentDirs(out_xml_path);
+                ok = writeEmptyVocXml(out_xml_path, image_filename, image_path, frame.cols, frame.rows,
+                                      depth);
+                if (!ok)
+                    std::cerr << "\n保存失败: " << out_xml_path << std::endl;
+            }
+            else
+            {
+                ok = true;
+            }
         }
         const double save_ms = (cv::getTickCount() - save_start) * 1000.0 / tick_freq;
         (void)frame_start;
@@ -791,8 +804,10 @@ int main(int argc, char **argv)
         }
         else
         {
+            // 只追加 processed.txt，不在热循环里 insert set。
+            // image_paths 已 sort+unique；续跑依赖启动时 loadProcessedSet。
+            // 热循环 insert 会与检测缓冲交错分配，RSS 可涨到十余 GB 被 OOM kill。
             appendProcessed(run_dir, rel_path);
-            processed_set.insert(rel_path);
             ++stats.processed;
             const bool count_stat = stat_gate.should_count();
             if (count_stat)

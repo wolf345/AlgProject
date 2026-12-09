@@ -5,7 +5,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD_DIR="${BUILD_DIR:-$ROOT/build_person}"
-BIN="$BUILD_DIR/bin/pose/rtmo_main"
+BIN="$BUILD_DIR/bin/rtmo/rtmo_main"
 INPUT="${1:-$ROOT/demo_dataset/pose/sample.jpg}"
 
 if [[ ! -x "$BIN" ]]; then

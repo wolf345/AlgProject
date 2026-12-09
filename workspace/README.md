@@ -14,11 +14,30 @@ make -j face_detect_main   # 或 pose_main、people_counting_main 等
 build_person/
 ├── bin/
 │   ├── face/              # face_*_main
-│   ├── pose/              # pose_main
+│   ├── pose/              # pose_main（RTMDet + RTMPose 两阶段）
+│   ├── rtmo/              # rtmo_main、rtmo_mnn_main
+│   ├── yolo11_pose/       # yolo11_pose_main
+│   ├── yolo26_pose/       # yolo26_pose_main
+│   ├── yolo_world/        # yolo_world_main
+│   ├── mobile_sam/        # mobile_sam_main
 │   ├── people_counting/   # people_counting_main
+│   ├── hand/              # hand_pose_main
 │   └── scene/             # frame_diff_main、scene_similarity_test
 ├── lib/                   # lib*_api.so
 └── output_*_x86/          # 部署用拷贝产物
+```
+
+源码与头文件按模块分目录（不再全部堆在 `pose/`）：
+
+```
+include/ src/ workspace/
+├── pose/          # RTMDet + RTMPose 人体姿态
+├── rtmo/          # RTMO 单阶段姿态（ncnn / MNN）
+├── yolo11_pose/   # YOLO11-Pose
+├── yolo26_pose/   # YOLO26-Pose
+├── yolo_world/    # 开放词汇检测
+├── mobile_sam/    # 点提示分割
+└── common/        # 共享工具（jitterfilter、demo_benchmark）
 ```
 
 模型路径在编译时由 CMake 注入为 `AlgProject/models/` 绝对路径，可从任意工作目录运行。
@@ -36,8 +55,19 @@ build_person/
 | 68 点 3D 关键点 | `face_landmark_3d68_main` | `scripts/face/test_face_landmark_3d68.sh` | 已接入 |
 | 人脸特征 / 比对 | `face_recognize_main` | `scripts/face/test_face_recognize.sh` | 已接入 |
 | 性别年龄 | `face_genderage_main` | `scripts/face/test_face_genderage.sh` | 已接入 |
-| 人体姿态 | `pose_main` | `scripts/pose/test_pose.sh` | 已接入 |
+| FastFace 性别年龄 | `face_fastface_main` | `scripts/face/test_face_fastface.sh` | 已接入 |
+| retail-0013 性别年龄 | `face_age_gender_retail_main` | `scripts/face/test_face_age_gender_retail.sh` | 已接入 |
+| MiVOLO 性别年龄 | `face_mivolo_main` | `scripts/face/test_face_mivolo.sh` | 已接入 |
+| 静默活体 | `face_liveness_main` | `scripts/face/test_face_liveness.sh` | 已接入 |
+| 表情 / 眼镜 / 口罩 | `face_attr_main` | `scripts/face/test_face_attr.sh` | 已接入 |
+| 人体姿态（RTMPose） | `pose_main` | `scripts/pose/test_pose.sh` | 已接入 |
+| RTMO 姿态 | `rtmo_main` / `rtmo_mnn_main` | `scripts/rtmo/test_rtmo*.sh` | 已接入 |
+| YOLO11-Pose | `yolo11_pose_main` | `scripts/yolo11_pose/test_yolo11_pose.sh` | 已接入 |
+| YOLO26-Pose | `yolo26_pose_main` | `scripts/yolo26_pose/test_yolo26_pose.sh` | 已接入 |
+| YOLO-World | `yolo_world_main` | `scripts/yolo_world/test_yolo_world.sh` | 已接入 |
+| MobileSAM | `mobile_sam_main` | `scripts/mobile_sam/test_mobile_sam.sh` | 已接入 |
 | 人流量检测 | `people_counting_main` | `scripts/people_counting/test_people_counting.sh` | 已接入 |
+| 行人属性 | `person_attr_main` | `scripts/person_attr/test_person_attr.sh` | 已接入 |
 | 帧差法 | `frame_diff_main` | `scripts/scene/test_frame_diff.sh` | 已接入 |
 | 场景相似度 | `scene_similarity_test` | `scripts/scene/test_scene_similarity.sh` | 已接入 |
 | 鲁棒场景变化 | `robust_scene_change_main` | — | CMake 默认注释 |
@@ -124,20 +154,22 @@ build_person/
 
 **功能**：人脸检测 + w600k_mbf 特征提取；支持单图特征打印、双图 1:1 比对、文件夹两两比对。
 
-**模型**：`det_500m-opt` + `w600k_mbf-opt`
+**模型**：`det_500m-opt` + `w600k_mbf-opt`（默认）或 `w600k_r50-opt`
 
 **用法**：
 
 ```bash
 # 单图：打印最大人脸 512 维特征
-./bin/face/face_recognize_main <图片>
+./bin/face/face_recognize_main [--model mbf|r50] <图片>
 
 # 双图 1:1 比对
-./bin/face/face_recognize_main <图片1> <图片2> [输出目录]
+./bin/face/face_recognize_main [--model mbf|r50] <图片1> <图片2> [输出目录]
 
 # 文件夹：两两比对（含自身），生成 pairs.csv
-./bin/face/face_recognize_main <文件夹> [输出目录]
+./bin/face/face_recognize_main [--model mbf|r50] <文件夹> [输出目录]
 ```
+
+`mbf` 是 buffalo_s 的 MobileFaceNet，`r50` 是 buffalo_m/l 的 ResNet50。预处理都是 112 对齐、512 维、L2 归一化，但两套特征不能交叉比对。
 
 **输出**：
 
@@ -175,7 +207,120 @@ build_person/
 
 ---
 
-## pose/ — 人体姿态
+### face_fastface_main
+
+**功能**：人脸检测 + FastFace 性别年龄。5 点对齐后预测女/男和具体岁数。
+
+**模型**：`det_500m-opt` + `fastface-large-128-opt`（默认）、`fastface-small-112-opt` 或 `fastface-teacher-v2s-128-opt`
+
+**用法**：
+
+```bash
+./bin/face/face_fastface_main [--model large|small|teacher] <图片或文件夹> [输出目录]
+```
+
+**输出**：`<输出目录>/<文件名>_fastface.jpg`
+
+**示例**：
+
+```bash
+./scripts/face/test_face_fastface.sh demo_dataset/face_dataset/
+./scripts/face/test_face_fastface.sh --model small demo_dataset/face_dataset/
+```
+
+---
+
+### face_age_gender_retail_main
+
+**功能**：人脸检测 + OpenVINO `age-gender-recognition-retail-0013`。检测框拉到 62×62。
+
+**模型**：`det_500m-opt` + `age-gender-retail-0013-opt`
+
+**用法**：
+
+```bash
+./bin/face/face_age_gender_retail_main <图片或文件夹> [输出目录]
+```
+
+**输出**：`<输出目录>/<文件名>_retail.jpg`
+
+**示例**：
+
+```bash
+./scripts/face/test_face_age_gender_retail.sh demo_dataset/face_dataset/
+```
+
+---
+
+### face_mivolo_main
+
+**功能**：人脸检测 + MiVOLO v2。人脸框 letterbox 到 384。人体通道按缺失人体填空。
+
+**模型**：`det_500m-opt` + `mivolo-v2-d1-384-opt`
+
+**用法**：
+
+```bash
+./bin/face/face_mivolo_main <图片或文件夹> [输出目录]
+```
+
+**输出**：`<输出目录>/<文件名>_mivolo.jpg`
+
+**示例**：
+
+```bash
+./scripts/face/test_face_mivolo.sh demo_dataset/face_dataset/
+```
+
+---
+
+### face_liveness_main
+
+**功能**：人脸检测 + MiniFASNet 静默活体。两路模型分别按 2.7 和 4.0 扩边裁成 80×80，概率相加后分类。
+
+**模型**：`det_500m-opt` + `minifasnetv2` + `minifasnetv1se`
+
+**类别**：0 打印攻击，1 真人，2 屏幕翻拍。图上标注类别名和真人概率。
+
+**用法**：
+
+```bash
+./bin/face/face_liveness_main <图片或文件夹> [输出目录]
+```
+
+**输出**：`<输出目录>/<文件名>_liveness.jpg`
+
+**示例**：
+
+```bash
+./scripts/face/test_face_liveness.sh demo_dataset/face_dataset/
+```
+
+---
+
+### face_attr_main
+
+**功能**：人脸检测 + 表情 + 眼镜/口罩。表情用 HSEmotion 8 类；眼镜、墨镜、口罩用 FaceAttribNet 的独立二分类头。
+
+**模型**：`det_500m-opt` + `emotion8-opt` + `face_attrib-opt`
+
+**用法**：
+
+```bash
+./bin/face/face_attr_main <图片或文件夹> [输出目录]
+```
+
+**输出**：`<输出目录>/<文件名>_attr.jpg`。控制台打印中文类别；图上用英文标注表情、glasses/sunglasses、mask。
+
+**示例**：
+
+```bash
+./scripts/face/test_face_attr.sh demo_dataset/face_dataset/
+```
+
+---
+
+## pose/ — RTMDet + RTMPose 两阶段人体姿态
 
 ### pose_main
 
@@ -210,7 +355,7 @@ build_person/
 ./bin/pose/pose_main 10 0          # 打开摄像头 0
 ```
 
-详细算法说明见 `docs/README_multi_target.md`、`docs/README_no_delay_solution.md`。
+详细算法说明见 `docs/pose/multi_target.md`、`docs/pose/no_delay_solution.md`。
 
 ---
 
@@ -380,7 +525,7 @@ IMG1=a.jpg IMG2=b.jpg THRESHOLD=0.7 FOLDER=demo_dataset/xxx ./scripts/scene/test
 
 | 文档 | 内容 |
 |------|------|
-| `docs/api_v1.0.md` | Android SDK API 说明 |
-| `docs/README_multi_target.md` | 多目标姿态选取 |
-| `docs/README_no_delay_solution.md` | 无延时多目标方案 |
-| `docs/README_simple_edge_detection.md` | 边缘检测说明 |
+| `docs/pose/android_api.md` | Android SDK API 说明 |
+| `docs/pose/multi_target.md` | 多目标姿态选取 |
+| `docs/pose/no_delay_solution.md` | 无延时多目标方案 |
+| `docs/pose/edge_detection.md` | 边缘检测说明 |

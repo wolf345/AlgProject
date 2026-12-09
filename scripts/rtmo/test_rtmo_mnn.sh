@@ -11,4 +11,4 @@ IMG="${1:?用法: $0 <image> [output.jpg]}"
 OUT="${2:-$BUILD/output.jpg}"
 
 export LD_LIBRARY_PATH="$MNN_CL_LIB:$MNN_LIB/express:$MNN_LIB:${LD_LIBRARY_PATH:-}"
-exec "$BUILD/bin/pose/rtmo_mnn_main" "$IMG" "$OUT"
+exec "$BUILD/bin/rtmo/rtmo_mnn_main" "$IMG" "$OUT"

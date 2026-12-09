@@ -23,11 +23,13 @@
 #include "demo_benchmark.h"
 
 #include <algorithm>
-#include <cstdlib>
+#include <cerrno>
 #include <ctime>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
@@ -88,9 +90,15 @@ std::string basenameNoExt(const std::string &path)
     return name;
 }
 
-void ensureDirectory(const std::string &dir)
+bool ensureDirectory(const std::string &dir)
 {
-    mkdir(dir.c_str(), 0755);
+    if (dir.empty())
+        return false;
+    if (isDirectory(dir))
+        return true;
+    if (mkdir(dir.c_str(), 0755) == 0)
+        return true;
+    return errno == EEXIST && isDirectory(dir);
 }
 
 std::string makeRunTimestamp()
@@ -106,15 +114,34 @@ std::string makeRunTimestamp()
 std::string makeRunDir(const std::string &output_dir, const char *model_name)
 {
     const std::string run_dir = output_dir + "/run_" + makeRunTimestamp() + "_" + model_name;
-    ensureDirectory(run_dir);
     return run_dir;
 }
 
-ReidModelVariant parseReidModelVariant(const std::string &text)
+bool parseReidModelVariant(const std::string &text, ReidModelVariant &variant)
 {
     if (text == "n" || text == "N")
-        return ReidModelVariant::N;
-    return ReidModelVariant::M;
+    {
+        variant = ReidModelVariant::N;
+        return true;
+    }
+    if (text == "m" || text == "M")
+    {
+        variant = ReidModelVariant::M;
+        return true;
+    }
+    return false;
+}
+
+bool parsePositiveInt(const std::string &text, int &value)
+{
+    char *end = nullptr;
+    errno = 0;
+    const long parsed = std::strtol(text.c_str(), &end, 10);
+    if (errno != 0 || end == text.c_str() || *end != '\0' || parsed <= 0 ||
+        parsed > std::numeric_limits<int>::max())
+        return false;
+    value = static_cast<int>(parsed);
+    return true;
 }
 
 struct ReidDemoArgs
@@ -137,7 +164,11 @@ bool parseDemoArgs(int argc, char **argv, ReidDemoArgs &args)
                 std::cerr << "--model 需要参数 m 或 n\n";
                 return false;
             }
-            args.model = parseReidModelVariant(argv[++i]);
+            if (!parseReidModelVariant(argv[++i], args.model))
+            {
+                std::cerr << "--model 仅支持 m 或 n\n";
+                return false;
+            }
             continue;
         }
         if (arg == "--jitter-trials")
@@ -147,12 +178,28 @@ bool parseDemoArgs(int argc, char **argv, ReidDemoArgs &args)
                 std::cerr << "--jitter-trials 需要正整数\n";
                 return false;
             }
-            args.jitter_trials = std::max(1, std::atoi(argv[++i]));
+            if (!parsePositiveInt(argv[++i], args.jitter_trials))
+            {
+                std::cerr << "--jitter-trials 需要正整数\n";
+                return false;
+            }
             continue;
+        }
+        if (!arg.empty() && arg[0] == '-')
+        {
+            std::cerr << "未知参数: " << arg << "\n";
+            return false;
         }
         args.positional.push_back(arg);
     }
-    return !args.positional.empty();
+    if (args.positional.empty())
+        return false;
+    if (args.positional.size() > 2)
+    {
+        std::cerr << "位置参数过多\n";
+        return false;
+    }
+    return true;
 }
 
 struct JitterTrial
@@ -206,7 +253,7 @@ cv::Mat buildSelfCropMosaic(const PersonReidResult &orig, const std::vector<Jitt
     const int panel_h = 300;
     cv::Mat left = resizeKeepHeight(labelCropPanel(orig.crop_bgr, "orig ROI"), panel_h);
 
-    const int cols = std::min(3, jitter_trials);
+    const int cols = std::min<int>(3, std::max<size_t>(1, trials.size()));
     const int rows = static_cast<int>((trials.size() + cols - 1) / cols);
     const int gap = 8;
 
@@ -224,33 +271,38 @@ cv::Mat buildSelfCropMosaic(const PersonReidResult &orig, const std::vector<Jitt
     int grid_h = 0;
     std::vector<int> row_widths(rows, 0);
     std::vector<int> row_heights(rows, 0);
+    std::vector<cv::Point> cell_origins(cells.size());
     for (size_t k = 0; k < cells.size(); ++k)
     {
         const int r = static_cast<int>(k / cols);
         const int c = static_cast<int>(k % cols);
-        row_widths[r] += cells[k].cols + (c > 0 ? gap : 0);
+        if (c > 0)
+            row_widths[r] += gap;
+        cell_origins[k].x = row_widths[r];
+        row_widths[r] += cells[k].cols;
         row_heights[r] = std::max(row_heights[r], cells[k].rows);
         grid_w = std::max(grid_w, row_widths[r]);
     }
     for (int r = 0; r < rows; ++r)
         grid_h += row_heights[r] + (r > 0 ? gap : 0);
+    int y = 0;
+    for (int r = 0; r < rows; ++r)
+    {
+        for (int c = 0; c < cols; ++c)
+        {
+            const size_t idx = static_cast<size_t>(r * cols + c);
+            if (idx >= cell_origins.size())
+                break;
+            cell_origins[idx].y = y;
+        }
+        y += row_heights[r] + gap;
+    }
 
     cv::Mat grid(std::max(grid_h, panel_h), std::max(grid_w, 1), CV_8UC3, cv::Scalar(32, 32, 32));
     for (size_t k = 0; k < cells.size(); ++k)
     {
-        const int r = static_cast<int>(k / cols);
-        const int c = static_cast<int>(k % cols);
-        int x = 0;
-        for (int cc = 0; cc < c; ++cc)
-        {
-            const size_t idx = static_cast<size_t>(r * cols + cc);
-            if (idx < cells.size())
-                x += cells[idx].cols + gap;
-        }
-        int y = 0;
-        for (int rr = 0; rr < r; ++rr)
-            y += row_heights[rr] + gap;
-        cells[k].copyTo(grid(cv::Rect(x, y, cells[k].cols, cells[k].rows)));
+        const cv::Point &origin = cell_origins[k];
+        cells[k].copyTo(grid(cv::Rect(origin.x, origin.y, cells[k].cols, cells[k].rows)));
     }
 
     const int split_gap = 12;
@@ -270,6 +322,8 @@ cv::Mat buildSelfCropMosaic(const PersonReidResult &orig, const std::vector<Jitt
         sim_max = std::max(sim_max, t.sim);
         sim_sum += t.sim;
     }
+    if (trials.empty())
+        sim_min = sim_max = 0.f;
     const float sim_avg = trials.empty() ? 0.f : static_cast<float>(sim_sum / trials.size());
     snprintf(line1, sizeof(line1), "%s | trials=%d | sim avg=%.3f min=%.3f max=%.3f | %.1f ms", model_name,
              jitter_trials, sim_avg, sim_min, sim_max, ms);
@@ -366,7 +420,9 @@ int saveSelfCropReport(PersonReidAPI &api, const ImageReidCache &cache, const st
         sim_max = std::max(sim_max, trial.sim);
         sim_sum += trial.sim;
     }
-    const float sim_avg = static_cast<float>(sim_sum / trials.size());
+    if (trials.empty())
+        sim_min = sim_max = 0.f;
+    const float sim_avg = trials.empty() ? 0.f : static_cast<float>(sim_sum / trials.size());
 
     if (progress_prefix != nullptr && progress_prefix[0] != '\0')
         std::cout << progress_prefix;
@@ -387,10 +443,22 @@ int runSelfCropCompare(PersonReidAPI &api, const std::string &image_path, const 
         return 1;
     }
 
+    if (run_dir_in.empty())
+    {
+        if (!ensureDirectory(output_dir))
+        {
+            std::cerr << "创建输出目录失败: " << output_dir << std::endl;
+            return 1;
+        }
+    }
     const std::string run_dir = run_dir_in.empty() ? makeRunDir(output_dir, api.reid_model_name()) : run_dir_in;
     if (run_dir_in.empty())
     {
-        ensureDirectory(output_dir);
+        if (!ensureDirectory(run_dir))
+        {
+            std::cerr << "创建运行目录失败: " << run_dir << std::endl;
+            return 1;
+        }
         std::cout << "本次结果目录: " << run_dir << std::endl;
     }
 
@@ -437,10 +505,24 @@ int runFolderSelfCrop(PersonReidAPI &api, const std::vector<std::string> &image_
         return 1;
     }
 
-    ensureDirectory(output_dir);
+    if (!ensureDirectory(output_dir))
+    {
+        std::cerr << "创建输出目录失败: " << output_dir << std::endl;
+        return 1;
+    }
     const std::string run_dir = makeRunDir(output_dir, api.reid_model_name());
+    if (!ensureDirectory(run_dir))
+    {
+        std::cerr << "创建运行目录失败: " << run_dir << std::endl;
+        return 1;
+    }
     const std::string csv_path = run_dir + "/self_crop.csv";
     std::ofstream csv(csv_path);
+    if (!csv.is_open())
+    {
+        std::cerr << "创建 CSV 失败: " << csv_path << std::endl;
+        return 1;
+    }
     csv << "# reid_model=" << api.reid_model_name() << ", jitter_trials=" << jitter_trials << "\n";
     csv << "image,trial,similarity,jitter_scale,ms\n";
     std::cout << "ReID 模型: " << api.reid_model_name() << std::endl;

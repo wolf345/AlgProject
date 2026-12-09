@@ -9,11 +9,11 @@
 #   - 文件夹：两两比对，输出 pairs.csv
 #
 # 用法：
-#   ./scripts/face/test_face_recognize.sh <图片或文件夹> [图片2] [输出目录]
+#   ./scripts/face/test_face_recognize.sh [--model mbf|r50] <图片或文件夹> [图片2] [输出目录]
 #
 # 示例：
 #   ./scripts/face/test_face_recognize.sh demo_dataset/face_dataset/
-#   ./scripts/face/test_face_recognize.sh img_a.jpg img_b.jpg
+#   ./scripts/face/test_face_recognize.sh --model r50 img_a.jpg img_b.jpg
 #
 # 编译：cd build_person && make -j face_recognize_main
 # =============================================================================

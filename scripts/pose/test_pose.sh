@@ -19,7 +19,7 @@
 #   ./scripts/pose/test_pose.sh 10 0
 #
 # 编译：cd build_person && make -j pose_main
-# 详细说明：workspace/docs/README_multi_target.md
+# 详细说明：docs/pose/multi_target.md
 # =============================================================================
 set -euo pipefail
 

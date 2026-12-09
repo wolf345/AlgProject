@@ -27,6 +27,7 @@ if(BUILD_FOR_ANDROID)
     option(ALG_RTMO_MNN_GPU "Use MNN Vulkan GPU on Android" ON)
 else()
     option(ALG_RTMO_MNN_GPU "Use MNN OpenCL GPU (PC only)" ON)
+    option(ALG_NCNN_VULKAN "Use NCNN Vulkan GPU on PC (optional, needs ncnn_x86_vulkan)" OFF)
 endif()
 
 set(ALG_RTMO_MNN_READY OFF)
@@ -136,8 +137,24 @@ if(BUILD_FOR_ANDROID)
 else()
     message(STATUS "==> Build for x86/PC")
     set(OpenCV_DIR "${CMAKE_SOURCE_DIR}/3rdparty/opencv_x86/lib/cmake/opencv4")
-    set(NCNN_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/3rdparty/ncnn_x86/include/ncnn")
-    set(NCNN_LIB_DIR "${CMAKE_SOURCE_DIR}/3rdparty/ncnn_x86/lib")
+
+    set(NCNN_CPU_ROOT "${CMAKE_SOURCE_DIR}/3rdparty/ncnn_x86")
+    set(NCNN_VULKAN_ROOT "${CMAKE_SOURCE_DIR}/3rdparty/ncnn_x86_vulkan")
+    set(ALG_NCNN_VULKAN_READY OFF)
+    if(ALG_NCNN_VULKAN AND EXISTS "${NCNN_VULKAN_ROOT}/lib/libncnn.a")
+        set(NCNN_ROOT "${NCNN_VULKAN_ROOT}")
+        set(ALG_NCNN_VULKAN_READY ON)
+        message(STATUS "NCNN PC: Vulkan (${NCNN_ROOT})")
+    else()
+        set(NCNN_ROOT "${NCNN_CPU_ROOT}")
+        if(ALG_NCNN_VULKAN)
+            message(WARNING "ALG_NCNN_VULKAN=ON but ${NCNN_VULKAN_ROOT} missing; using CPU ncnn. Run scripts/build/build_ncnn_x86_vulkan.sh")
+        else()
+            message(STATUS "NCNN PC: CPU only (${NCNN_ROOT})")
+        endif()
+    endif()
+    set(NCNN_INCLUDE_DIR "${NCNN_ROOT}/include/ncnn")
+    set(NCNN_LIB_DIR "${NCNN_ROOT}/lib")
     if(ALG_RTMO_MNN)
         set(MNN_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/3rdparty/MNN/include")
         set(MNN_LIB_DIR "${CMAKE_SOURCE_DIR}/3rdparty/mnn_x86/build")
@@ -166,7 +183,7 @@ else()
 endif()
 
 if(ALG_RTMO_MNN AND ALG_RTMO_MNN_READY AND NOT BUILD_FOR_ANDROID)
-    set(ALG_RTMO_MNN_SRC src/pose/person_rtmo_mnn.cpp)
+    set(ALG_RTMO_MNN_SRC src/rtmo/person_rtmo_mnn.cpp)
 endif()
 
 find_package(OpenCV REQUIRED)
@@ -212,8 +229,15 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/include/hand
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mediapipe
     ${CMAKE_CURRENT_SOURCE_DIR}/include/person_detect
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/common
     ${CMAKE_CURRENT_SOURCE_DIR}/include/pose
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/rtmo
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/yolo11_pose
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/yolo26_pose
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/yolo_world
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/mobile_sam
     ${CMAKE_CURRENT_SOURCE_DIR}/include/reid
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/person_attr
     ${CMAKE_CURRENT_SOURCE_DIR}/include/scene
     ${CMAKE_CURRENT_SOURCE_DIR}/service/include
     ${CMAKE_CURRENT_SOURCE_DIR}/bytetrack/include
@@ -238,11 +262,21 @@ if(BUILD_FOR_ANDROID)
     find_library(jnigraphics-lib jnigraphics)
     set(EXTRA_LIBS glslang ncnn ${android-lib} ${log-lib} ${jnigraphics-lib})
 else()
-    set(EXTRA_LIBS ncnn)  # x86 下如果有 glslang 也可以加上
+    if(ALG_NCNN_VULKAN_READY)
+        set(EXTRA_LIBS ncnn glslang SPIRV MachineIndependent OSDependent GenericCodeGen glslang-default-resource-limits)
+        find_library(DL_LIB dl)
+        if(DL_LIB)
+            list(APPEND EXTRA_LIBS ${DL_LIB})
+        endif()
+    else()
+        set(EXTRA_LIBS ncnn)
+    endif()
 endif()
 
 if(BUILD_FOR_ANDROID)
     add_definitions(-DANDROID_PLATFORM)
+    add_definitions(-DNCNN_VULKAN)
+elseif(ALG_NCNN_VULKAN_READY)
     add_definitions(-DNCNN_VULKAN)
 endif()
 
@@ -269,14 +303,14 @@ endif()
 if(BUILD_FOR_ANDROID)
     add_library(pose_detector_api SHARED
         #pose
-        src/pose/jitterfilter.cpp
+        src/common/jitterfilter.cpp
         src/scene/frame_diff.cpp
         src/scene/robust_scene_change.cpp
         src/scene/scene_change_api.cpp
         src/pose/person_detetct_rtm.cpp
         src/pose/person_pose_rtm.cpp
-        src/pose/person_rtmo.cpp
-        src/pose/rtmo_postprocess.cpp
+        src/rtmo/person_rtmo.cpp
+        src/rtmo/rtmo_postprocess.cpp
         ${ALG_RTMO_MNN_SRC}
         src/pose/pose_detect_api.cpp
         src/person_detect/person_detect_yolofast.cpp
@@ -305,6 +339,13 @@ if(BUILD_FOR_ANDROID)
         src/face/face_landmark_3d68.cpp
         src/face/face_recognize_mbf.cpp
         src/face/face_genderage.cpp
+        src/face/face_liveness.cpp
+        src/face/face_emotion.cpp
+        src/face/face_attrib.cpp
+        src/face/face_fairface.cpp
+        src/face/face_fastface.cpp
+        src/face/face_age_gender_retail.cpp
+        src/face/face_mivolo.cpp
     )
     add_library(reid_api SHARED
         src/reid/yolo26m_reid.cpp
@@ -313,6 +354,12 @@ if(BUILD_FOR_ANDROID)
         src/person_detect/person_detect_nanodet.cpp
     )
     alg_set_lib_models(reid_api)
+    add_library(person_attr_api SHARED
+        src/person_attr/person_attr.cpp
+        src/person_attr/paddle_person_attr.cpp
+        src/person_detect/person_detect_nanodet.cpp
+    )
+    alg_set_lib_models(person_attr_api)
     if(ALG_MEDIAPIPE_OFFICIAL AND ALG_MEDIAPIPE_READY)
         add_library(gesture_recognizer_api SHARED
             ${ALG_GESTURE_RECOGNIZER_SRC}
@@ -330,10 +377,10 @@ if(BUILD_FOR_ANDROID)
     endif()
     if(ALG_RTMO_MNN AND ALG_RTMO_MNN_READY)
         add_library(rtmo_mnn_api SHARED
-            src/pose/rtmo_mnn_api.cpp
-            src/pose/rtmo_mnn_jni.cpp
-            src/pose/person_rtmo_mnn.cpp
-            src/pose/rtmo_postprocess.cpp
+            src/rtmo/rtmo_mnn_api.cpp
+            src/rtmo/rtmo_mnn_jni.cpp
+            src/rtmo/person_rtmo_mnn.cpp
+            src/rtmo/rtmo_postprocess.cpp
         )
         target_include_directories(rtmo_mnn_api PRIVATE ${MNN_INCLUDE_DIR})
         if(ALG_RTMO_MNN_GPU AND EXISTS "${MNN_LIB_DIR}/libMNN_Vulkan.so")
@@ -351,7 +398,7 @@ if(BUILD_FOR_ANDROID)
         src/hand/hand_detect.cpp
         src/hand/hand_pose_rtm.cpp
         src/hand/hand_pose_detect_api.cpp
-        src/pose/jitterfilter.cpp
+        src/common/jitterfilter.cpp
     )
     alg_set_lib_models(hand_pose_api)
     target_link_libraries(hand_pose_api
@@ -359,17 +406,64 @@ if(BUILD_FOR_ANDROID)
         ${OpenCV_LIBRARIES}
         ${EXTRA_LIBS}
     )
+    add_library(yolo11_pose_api SHARED
+        src/yolo11_pose/person_yolo11_pose.cpp
+        src/yolo11_pose/yolo11_pose_api.cpp
+    )
+    alg_set_lib_models(yolo11_pose_api)
+    target_link_libraries(yolo11_pose_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+    )
+    add_library(yolo26_pose_api SHARED
+        src/yolo26_pose/person_yolo26_pose.cpp
+        src/yolo26_pose/yolo26_pose_api.cpp
+    )
+    alg_set_lib_models(yolo26_pose_api)
+    target_link_libraries(yolo26_pose_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+    )
+    add_library(yolo_world_api SHARED
+        src/yolo_world/person_yolo_world.cpp
+        src/yolo_world/yolo_world_api.cpp
+    )
+    alg_set_lib_models(yolo_world_api)
+    target_link_libraries(yolo_world_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+    )
+    add_library(mobile_sam_api SHARED
+        src/mobile_sam/person_mobile_sam.cpp
+        src/mobile_sam/mobile_sam_api.cpp
+    )
+    alg_set_lib_models(mobile_sam_api)
+    target_link_libraries(mobile_sam_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+    )
+    if(ALG_RTMO_MNN AND ALG_RTMO_MNN_READY)
+        target_include_directories(mobile_sam_api PRIVATE ${MNN_INCLUDE_DIR})
+        target_link_libraries(mobile_sam_api PRIVATE ${ALG_RTMO_MNN_LINK_LIBS})
+        if(ALG_RTMO_MNN_GPU AND EXISTS "${MNN_LIB_DIR}/libMNN_Vulkan.so")
+            target_compile_definitions(mobile_sam_api PRIVATE MNN_USE_VULKAN)
+        endif()
+    endif()
 else()
     add_library(pose_detector_api SHARED
         #pose
-        src/pose/jitterfilter.cpp
+        src/common/jitterfilter.cpp
         src/scene/frame_diff.cpp
         src/scene/robust_scene_change.cpp
         src/scene/scene_change_api.cpp
         src/pose/person_detetct_rtm.cpp
         src/pose/person_pose_rtm.cpp
-        src/pose/person_rtmo.cpp
-        src/pose/rtmo_postprocess.cpp
+        src/rtmo/person_rtmo.cpp
+        src/rtmo/rtmo_postprocess.cpp
         ${ALG_RTMO_MNN_SRC}
         src/pose/pose_detect_api.cpp
         src/person_detect/person_detect_yolofast.cpp
@@ -396,6 +490,13 @@ else()
         src/face/face_landmark_3d68.cpp
         src/face/face_recognize_mbf.cpp
         src/face/face_genderage.cpp
+        src/face/face_liveness.cpp
+        src/face/face_emotion.cpp
+        src/face/face_attrib.cpp
+        src/face/face_fairface.cpp
+        src/face/face_fastface.cpp
+        src/face/face_age_gender_retail.cpp
+        src/face/face_mivolo.cpp
     )
     add_library(reid_api SHARED
         src/reid/yolo26m_reid.cpp
@@ -404,6 +505,12 @@ else()
         src/person_detect/person_detect_nanodet.cpp
     )
     alg_set_lib_models(reid_api)
+    add_library(person_attr_api SHARED
+        src/person_attr/person_attr.cpp
+        src/person_attr/paddle_person_attr.cpp
+        src/person_detect/person_detect_nanodet.cpp
+    )
+    alg_set_lib_models(person_attr_api)
     if(ALG_MEDIAPIPE_OFFICIAL AND ALG_MEDIAPIPE_READY)
         add_library(gesture_recognizer_api SHARED
             ${ALG_GESTURE_RECOGNIZER_SRC}
@@ -420,7 +527,7 @@ else()
         src/hand/hand_detect.cpp
         src/hand/hand_pose_rtm.cpp
         src/hand/hand_pose_detect_api.cpp
-        src/pose/jitterfilter.cpp
+        src/common/jitterfilter.cpp
     )
     alg_set_lib_models(hand_pose_api)
     target_link_libraries(hand_pose_api
@@ -429,6 +536,59 @@ else()
         ${EXTRA_LIBS}
         OpenMP::OpenMP_CXX
     )
+    add_library(yolo11_pose_api SHARED
+        src/yolo11_pose/person_yolo11_pose.cpp
+        src/yolo11_pose/yolo11_pose_api.cpp
+    )
+    alg_set_lib_models(yolo11_pose_api)
+    target_link_libraries(yolo11_pose_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+        OpenMP::OpenMP_CXX
+    )
+    add_library(yolo26_pose_api SHARED
+        src/yolo26_pose/person_yolo26_pose.cpp
+        src/yolo26_pose/yolo26_pose_api.cpp
+    )
+    alg_set_lib_models(yolo26_pose_api)
+    target_link_libraries(yolo26_pose_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+        OpenMP::OpenMP_CXX
+    )
+    add_library(yolo_world_api SHARED
+        src/yolo_world/person_yolo_world.cpp
+        src/yolo_world/yolo_world_api.cpp
+    )
+    alg_set_lib_models(yolo_world_api)
+    target_link_libraries(yolo_world_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+        OpenMP::OpenMP_CXX
+    )
+    add_library(mobile_sam_api SHARED
+        src/mobile_sam/person_mobile_sam.cpp
+        src/mobile_sam/mobile_sam_api.cpp
+    )
+    alg_set_lib_models(mobile_sam_api)
+    target_link_libraries(mobile_sam_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+        OpenMP::OpenMP_CXX
+    )
+    if(ALG_RTMO_MNN AND ALG_RTMO_MNN_READY)
+        target_include_directories(mobile_sam_api PRIVATE ${MNN_INCLUDE_DIR})
+        target_link_libraries(mobile_sam_api PRIVATE ${ALG_RTMO_MNN_LINK_LIBS})
+        if(ALG_RTMO_MNN_GPU)
+            target_compile_definitions(mobile_sam_api PRIVATE MNN_USE_OPENCL)
+        endif()
+    else()
+        message(FATAL_ERROR "mobile_sam_api requires MNN. Run scripts/build/build_mnn_x86.sh")
+    endif()
 endif()
 
 # target_link_libraries(pose_detector_api
@@ -462,6 +622,12 @@ if(NOT BUILD_FOR_ANDROID)
         ${EXTRA_LIBS}
         OpenMP::OpenMP_CXX
     )
+    target_link_libraries(person_attr_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+        OpenMP::OpenMP_CXX
+    )
 else()
     target_link_libraries(pose_detector_api
         PRIVATE
@@ -480,6 +646,11 @@ else()
         ${EXTRA_LIBS}
     )
     target_link_libraries(reid_api
+        PRIVATE
+        ${OpenCV_LIBRARIES}
+        ${EXTRA_LIBS}
+    )
+    target_link_libraries(person_attr_api
         PRIVATE
         ${OpenCV_LIBRARIES}
         ${EXTRA_LIBS}
@@ -513,9 +684,9 @@ else()
     )
 
     add_executable(rtmo_main
-        workspace/pose/rtmo_main.cpp
+        workspace/rtmo/rtmo_main.cpp
     )
-    alg_set_demo_bin(rtmo_main pose)
+    alg_set_demo_bin(rtmo_main rtmo)
     target_link_libraries(rtmo_main
         PRIVATE
         pose_detector_api
@@ -530,9 +701,9 @@ else()
             target_compile_definitions(pose_detector_api PRIVATE MNN_USE_OPENCL)
         endif()
         add_executable(rtmo_mnn_main
-            workspace/pose/rtmo_mnn_main.cpp
+            workspace/rtmo/rtmo_mnn_main.cpp
         )
-        alg_set_demo_bin(rtmo_mnn_main pose)
+        alg_set_demo_bin(rtmo_mnn_main rtmo)
         if(ALG_RTMO_MNN_GPU)
             target_compile_definitions(rtmo_mnn_main PRIVATE ALG_RTMO_MNN_USE_GPU=1)
         endif()
@@ -545,6 +716,51 @@ else()
         message(STATUS "RTMO MNN demo: rtmo_mnn_main")
     endif()
 
+    add_executable(yolo11_pose_main
+        workspace/yolo11_pose/yolo11_pose_main.cpp
+    )
+    alg_set_demo_bin(yolo11_pose_main yolo11_pose)
+    target_link_libraries(yolo11_pose_main
+        PRIVATE
+        yolo11_pose_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+    )
+
+    add_executable(yolo26_pose_main
+        workspace/yolo26_pose/yolo26_pose_main.cpp
+    )
+    alg_set_demo_bin(yolo26_pose_main yolo26_pose)
+    target_link_libraries(yolo26_pose_main
+        PRIVATE
+        yolo26_pose_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+    )
+
+    add_executable(yolo_world_main
+        workspace/yolo_world/yolo_world_main.cpp
+    )
+    alg_set_demo_bin(yolo_world_main yolo_world)
+    target_link_libraries(yolo_world_main
+        PRIVATE
+        yolo_world_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+    )
+
+    add_executable(mobile_sam_main
+        workspace/mobile_sam/mobile_sam_main.cpp
+    )
+    alg_set_demo_bin(mobile_sam_main mobile_sam)
+    target_link_libraries(mobile_sam_main
+        PRIVATE
+        mobile_sam_api
+        ${OpenCV_LIBRARIES}
+    )
+    if(ALG_RTMO_MNN AND ALG_RTMO_MNN_READY)
+        target_link_libraries(mobile_sam_main PRIVATE ${ALG_RTMO_MNN_LINK_LIBS})
+    endif()
 
     add_executable(people_counting_main
         workspace/people_counting/people_counting_main.cpp
@@ -677,6 +893,78 @@ else()
         OpenMP::OpenMP_CXX
     )
 
+    add_executable(face_fairface_main
+        workspace/face/face_fairface_main.cpp
+    )
+    alg_set_demo_bin(face_fairface_main face)
+    target_link_libraries(face_fairface_main
+        PRIVATE
+        face_detect_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(face_fastface_main
+        workspace/face/face_fastface_main.cpp
+    )
+    alg_set_demo_bin(face_fastface_main face)
+    target_link_libraries(face_fastface_main
+        PRIVATE
+        face_detect_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(face_age_gender_retail_main
+        workspace/face/face_age_gender_retail_main.cpp
+    )
+    alg_set_demo_bin(face_age_gender_retail_main face)
+    target_link_libraries(face_age_gender_retail_main
+        PRIVATE
+        face_detect_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(face_mivolo_main
+        workspace/face/face_mivolo_main.cpp
+    )
+    alg_set_demo_bin(face_mivolo_main face)
+    target_link_libraries(face_mivolo_main
+        PRIVATE
+        face_detect_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(face_liveness_main
+        workspace/face/face_liveness_main.cpp
+    )
+    alg_set_demo_bin(face_liveness_main face)
+    target_link_libraries(face_liveness_main
+        PRIVATE
+        face_detect_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(face_attr_main
+        workspace/face/face_attr_main.cpp
+    )
+    alg_set_demo_bin(face_attr_main face)
+    target_link_libraries(face_attr_main
+        PRIVATE
+        face_detect_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
     if(ALG_MEDIAPIPE_OFFICIAL AND ALG_MEDIAPIPE_READY)
         add_executable(gesture_recognizer_main
             workspace/mediapipe/gesture_recognizer_main.cpp
@@ -713,6 +1001,30 @@ else()
     target_link_libraries(reid_main
         PRIVATE
         reid_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(person_attr_main
+        workspace/person_attr/person_attr_main.cpp
+    )
+    alg_set_demo_bin(person_attr_main person_attr)
+    target_link_libraries(person_attr_main
+        PRIVATE
+        person_attr_api
+        ${OpenCV_LIBRARIES}
+        ncnn
+        OpenMP::OpenMP_CXX
+    )
+
+    add_executable(paddle_person_attr_main
+        workspace/person_attr/paddle_person_attr_main.cpp
+    )
+    alg_set_demo_bin(paddle_person_attr_main person_attr)
+    target_link_libraries(paddle_person_attr_main
+        PRIVATE
+        person_attr_api
         ${OpenCV_LIBRARIES}
         ncnn
         OpenMP::OpenMP_CXX
@@ -755,7 +1067,7 @@ else()
     # 拷贝 ncnn x86 库（假设为 .so 或 .a，按实际情况修改）
     add_custom_command(TARGET pose_detector_api POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
+        ${NCNN_ROOT}/lib/*.a
         ${OUTPUT_DIR}
     )
     file(GLOB OPENCV_SO_FILES "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/opencvx86/lib/*.so*")
@@ -790,7 +1102,7 @@ if(BUILD_FOR_ANDROID)
 else()
     add_custom_command(TARGET people_counting_api POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
+        ${NCNN_ROOT}/lib/*.a
         ${OUTPUT_DIR_PEOPLE_COUNTING}
     )
 endif()
@@ -816,7 +1128,7 @@ if(BUILD_FOR_ANDROID)
 else()
     add_custom_command(TARGET face_detect_api POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
+        ${NCNN_ROOT}/lib/*.a
         ${OUTPUT_DIR_FACE_DETECT}
     )
 endif()
@@ -859,7 +1171,7 @@ if(BUILD_FOR_ANDROID)
 else()
     add_custom_command(TARGET reid_api POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
+        ${NCNN_ROOT}/lib/*.a
         ${OUTPUT_DIR_REID}
     )
 endif()
@@ -882,7 +1194,7 @@ if(BUILD_FOR_ANDROID)
 else()
     add_custom_command(TARGET hand_pose_api POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/ncnn_x86/lib/*.a
+        ${NCNN_ROOT}/lib/*.a
         ${OUTPUT_DIR_HAND_POSE}
     )
 endif()

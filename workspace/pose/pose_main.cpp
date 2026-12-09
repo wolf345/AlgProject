@@ -26,7 +26,7 @@
  *   ./pose_main 10 0
  *
  * 快捷脚本：scripts/pose/test_pose.sh
- * 详细说明：docs/README_multi_target.md、docs/README_no_delay_solution.md
+ * 详细说明：docs/pose/multi_target.md、docs/pose/no_delay_solution.md
  */
 
 #include <opencv2/core/core.hpp>

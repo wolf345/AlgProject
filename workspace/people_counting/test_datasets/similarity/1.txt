@@ -1,0 +1,160 @@
+---------------------------- PROCESS STARTED (7899) for package com.leomaster.biubiu ----------------------------
+2026-07-21 16:11:54.999  7899-8021  [DBGFACE/BgCamBusiness]     D  <BgCameraAIBusiness> done
+2026-07-21 16:11:55.000  7899-8021  [DBGFACE/BgCamBusiness]     D  <getInstance> create new instance
+2026-07-21 16:12:23.424  7899-8021  [DBGFACE/BgCamBusiness]     D  <onStartInit> 
+2026-07-21 16:12:23.538  7899-8021  [DBGFACE]/...FeatureCfg     D  <loadConfig> done, cfg={ enable=true, areaRatio=0.11, brightScore=0.001, claritySocre=0.3, integrity=0.5, poseScore=0.1, resolutionScore=1.0, poseExScore=0.6 }
+2026-07-21 16:12:23.544  7899-8021  [DBGFACE]/FootfallCfg       D  <loadConfig> done, cfg={ enable=true, detectInterval=15, reportInterval=1800, dumpInterval=120, similarityThreshold=70 }
+2026-07-21 16:12:23.545  7899-8021  [DBGFACE/BgCamBusiness]     D  <onStartInit> start AI detecting after 10s......
+2026-07-21 16:12:29.916  7899-7899  DBGFACE/FaceHelper          D  <FaceHelper> devInfo={ mno=021100008, mtype=fet60, oid=9113, imei=863234050170175, isTest=true }
+2026-07-21 16:12:29.917  7899-7899  [DBGFACE/FAConfig]          D  <isAI> faceFeatureEnable=true, footfallEnable=true
+2026-07-21 16:12:29.918  7899-7899  [DBGFACE/FAConfig]          D  <isAI> faceFeatureEnable=true, footfallEnable=true
+2026-07-21 16:12:29.958  7899-7899  [DBGFACE/SellAct]           D  <onResume>
+2026-07-21 16:12:30.128  7899-8349  [DBGFACE/FAConfig]          D  <isAI> faceFeatureEnable=true, footfallEnable=true
+2026-07-21 16:12:30.153  7899-8349  [DBGFACE/FAConfig]          D  <isAI> faceFeatureEnable=true, footfallEnable=true
+2026-07-21 16:12:30.201  7899-8349  [DBGFACE/FAConfig]          D  <isAI> faceFeatureEnable=true, footfallEnable=true
+2026-07-21 16:12:30.370  7899-7899  [DBGFACE/SellAct]           D  <onPause>
+2026-07-21 16:12:30.691  7899-7899  [DBGFACE/SellAct]           D  <onResume>
+2026-07-21 16:12:34.203  7899-8211  [DBGFACE/BgCamBusiness]     D  <onMsgProcess> [MSGID_AI_OPENING]
+2026-07-21 16:12:34.205  7899-8211  [DBGFACE/BgCamBusiness]     D  <onBusinessMsgProcess> screenPortrait=true, FCConfig.mFC_CLIENT=1, FCConfig.isCameraPortrait=true
+2026-07-21 16:12:34.207  7899-8211  [DBGFACE/UvcCamProxy]       D  <bgCameraOpen> begin, requireWidth=640, requireHeight=480, isCameraASC=true, optimized FPS
+2026-07-21 16:12:34.220  7899-8211  [DBGFACE/UvcCamProxy]       D  <onAttached> devName=/dev/bus/usb/002/004
+2026-07-21 16:12:34.224  7899-8211  [DBGFACE/UvcCamProxy]       D  <onGranted> devName=/dev/bus/usb/002/004, granted=true, mUsbMonitor=com.seu.magicfilter.camerauvc.usb.UsbMonitor@780bed0
+2026-07-21 16:12:34.229  7899-8211  [DBGFACE/UvcCamProxy]       D  <onConnected> devName=/dev/bus/usb/002/004
+2026-07-21 16:12:34.292  7899-8211  [DBGFACE/UvcCamProxy]       D  <onConnected> camera opened
+2026-07-21 16:12:34.295  7899-8211  [DBGFACE/UvcCamProxy]       D  <getMatchedSize> supportSize, width=1920, height=1080
+2026-07-21 16:12:34.296  7899-8211  [DBGFACE/UvcCamProxy]       D  <getMatchedSize> supportSize, width=1280, height=1024
+2026-07-21 16:12:34.298  7899-8211  [DBGFACE/UvcCamProxy]       D  <getMatchedSize> supportSize, width=640, height=480
+2026-07-21 16:12:34.299  7899-8211  [DBGFACE/UvcCamProxy]       D  <getMatchedSize> supportSize, width=1024, height=768
+2026-07-21 16:12:34.300  7899-8211  [DBGFACE/UvcCamProxy]       D  <getMatchedSize> supportSize, width=352, height=288
+2026-07-21 16:12:34.301  7899-8211  [DBGFACE/UvcCamProxy]       D  <getMatchedSize> supportSize, width=320, height=240
+2026-07-21 16:12:34.303  7899-8211  [DBGFACE/UvcCamProxy]       D  <getMatchedSize> supportSize, width=800, height=600
+2026-07-21 16:12:34.304  7899-8211  [DBGFACE/UvcCamProxy]       D  <getMatchedSize> supportSize, width=1280, height=720
+2026-07-21 16:12:34.305  7899-8211  [DBGFACE/UvcCamProxy]       D  <getMatchedSize> width=640, height=480
+2026-07-21 16:12:34.352  7899-8211  [DBGFACE/UvcCamProxy]       D  <eglInit> done
+2026-07-21 16:12:34.355  7899-8211  [DBGFACE/UvcCamProxy]       D  <geneTexutre> done, textueId=1
+2026-07-21 16:12:34.358  7899-8211  [DBGFACE/UvcCamProxy]       D  <bgPreviewTextureCreate> done, width=640, height=480
+2026-07-21 16:12:34.361  7899-8211  [DBGFACE/UvcCamProxy]       D  <bgCameraOpen.onConnected> start previewing, bgPreviewWidth=640, bgPreviewHeight=480
+2026-07-21 16:12:34.390  7899-8211  [DBGFACE/BgCamBusiness]     D  <onBgCameraOpened> cameraName=/dev/bus/usb/002/004, frameWidth=640, frameHeight=480
+2026-07-21 16:12:34.393  7899-8211  [DBGFACE/UvcCamProxy]       D  <bgCameraOpen> done
+2026-07-21 16:12:36.406  7899-8211  DBGFACE/HttpTransport       D  <initialize> done
+2026-07-21 16:12:36.409  7899-8211  [DBGFACE]/FeatureMgr        D  <initialize> done, devInfo={ mno=021100008, mtype=fet60, oid=9113, imei=863234050170175, isTest=true }
+2026-07-21 16:12:36.412  7899-8211  [DBGFACE]/FeatureMgr        D  <setDetectModelPath> mDetectModelPath=/storage/emulated/0/DexAI/model/face_detector.csta
+2026-07-21 16:12:36.414  7899-8211  [DBGFACE]/FeatureMgr        D  <setLandmarkModelPath> mLandmarkModelPath=/storage/emulated/0/DexAI/model/face_landmarker_pts5.csta
+2026-07-21 16:12:36.416  7899-8211  [DBGFACE]/FeatureMgr        D  <setRecognizeModelPath> mRecognizeModelPath=/storage/emulated/0/DexAI/model/face_recognizer.csta
+2026-07-21 16:12:36.418  7899-8211  [DBGFACE]/FeatureMgr        D  <setPoseExModelPath> mPoseExModelPath=/storage/emulated/0/DexAI/model/pose_estimation.csta
+2026-07-21 16:12:36.421  7899-8211  [DBGFACE]/FeatureMgr        D  <setGenderModelPath> mGenderModelPath=/storage/emulated/0/DexAI/model/gender_predictor.csta
+2026-07-21 16:12:36.423  7899-8211  [DBGFACE]/FeatureMgr        D  <setAgeModelPath> mAgeModelPath=/storage/emulated/0/DexAI/model/age_predictor.csta
+2026-07-21 16:12:36.430  7899-8211  [DBGFACE]/FootfallMgr       D  <initialize> mParamModelPath=/storage/emulated/0/DexAI/model/nanodet-plus-20260618-op.param, mBinModelPath=/storage/emulated/0/DexAI/model/nanodet-plus-20260618-op.bin
+2026-07-21 16:12:37.105  7899-8211  [DBGFACE]/FeatureMgr        D  <detectorCreate> mDetectModelPath=/storage/emulated/0/DexAI/model/face_detector.csta, mLandmarkModelPath=/storage/emulated/0/DexAI/model/face_landmarker_pts5.csta, mRecognizeModelPath=/storage/emulated/0/DexAI/model/face_recognizer.csta, mPoseExModelPath=/storage/emulated/0/DexAI/model/pose_estimation.csta, mGenderModelPath=/storage/emulated/0/DexAI/model/gender_predictor.csta, mAgeModelPath=/storage/emulated/0/DexAI/model/age_predictor.csta
+2026-07-21 16:12:37.106  7899-8211  DBGFACE/FaceFeatDetect      D  <initialize> initParam={ modelDetector=/storage/emulated/0/DexAI/model/face_detector.csta, modelLandmark=/storage/emulated/0/DexAI/model/face_landmarker_pts5.csta, modelRecognize=/storage/emulated/0/DexAI/model/face_recognizer.csta, modelPoseEx=/storage/emulated/0/DexAI/model/pose_estimation.csta, modelGender=/storage/emulated/0/DexAI/model/gender_predictor.csta, modelAge=/storage/emulated/0/DexAI/model/age_predictor.csta, imageWidth=480, imageHeight=640 }
+2026-07-21 16:12:37.115  7899-8211  DBGFACE/FaceDetector        D  开始加载人流统计算法库 11:50
+2026-07-21 16:12:37.137  7899-8211  DBGFACE/FaceDetector        D  人流统计算法库加载完成
+2026-07-21 16:12:40.486  7899-8211  [DBGFACE]/QaEng             D  <initialize> done, param=com.seeta.sdk.FaceQaParam@361b4b6
+2026-07-21 16:12:40.487  7899-8211  DBGFACE/FaceFeatDetect      D  <initialize> done
+2026-07-21 16:12:51.482  7899-8211  [DBGFACE]/FootfallMgr       D  <process> 创建 footfallEng 类
+2026-07-21 16:12:51.485  7899-8211  DBGFACE/footfallEng         D  开始加载人流统计算法库
+2026-07-21 16:12:51.486  7899-8211  DBGFACE/footfallEng         D  人流统计算法库加载完成
+2026-07-21 16:12:51.496  7899-7899  [DBGFACE/BgCamB             I  type=1400 audit(0.0:614): avc: denied { open } for path="/dev/__properties__/u:object_r:secureboot_prop:s0" dev="tmpfs" ino=14036 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:secureboot_prop:s0 tclass=file permissive=1
+2026-07-21 16:12:51.496  7899-7899  [DBGFACE/BgCamB             I  type=1400 audit(0.0:615): avc: denied { getattr } for path="/dev/__properties__/u:object_r:secureboot_prop:s0" dev="tmpfs" ino=14036 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:secureboot_prop:s0 tclass=file permissive=1
+2026-07-21 16:12:51.496  7899-7899  [DBGFACE/BgCamB             I  type=1400 audit(0.0:616): avc: denied { open } for path="/dev/__properties__/u:object_r:pppoe_prop:s0" dev="tmpfs" ino=14037 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:pppoe_prop:s0 tclass=file permissive=1
+2026-07-21 16:12:51.496  7899-7899  [DBGFACE/BgCamB             I  type=1400 audit(0.0:617): avc: denied { getattr } for path="/dev/__properties__/u:object_r:pppoe_prop:s0" dev="tmpfs" ino=14037 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:pppoe_prop:s0 tclass=file permissive=1
+2026-07-21 16:12:51.496  7899-7899  [DBGFACE/BgCamB             I  type=1400 audit(0.0:618): avc: denied { open } for path="/dev/__properties__/u:object_r:safemode_prop:s0" dev="tmpfs" ino=14050 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:safemode_prop:s0 tclass=file permissive=1
+2026-07-21 16:12:51.496  7899-7899  [DBGFACE/BgCamB             I  type=1400 audit(0.0:619): avc: denied { getattr } for path="/dev/__properties__/u:object_r:safemode_prop:s0" dev="tmpfs" ino=14050 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:safemode_prop:s0 tclass=file permissive=1
+2026-07-21 16:12:51.496  7899-7899  [DBGFACE/BgCamB             I  type=1400 audit(0.0:620): avc: denied { open } for path="/dev/__properties__/u:object_r:mmc_prop:s0" dev="tmpfs" ino=14051 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:mmc_prop:s0 tclass=file permissive=1
+2026-07-21 16:12:51.496  7899-7899  [DBGFACE/BgCamB             I  type=1400 audit(0.0:621): avc: denied { getattr } for path="/dev/__properties__/u:object_r:mmc_prop:s0" dev="tmpfs" ino=14051 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:mmc_prop:s0 tclass=file permissive=1
+2026-07-21 16:12:51.496  7899-7899  [DBGFACE/BgCamB             I  type=1400 audit(0.0:622): avc: denied { open } for path="/dev/__properties__/u:object_r:logpersistd_logging_prop:s0" dev="tmpfs" ino=14052 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:logpersistd_logging_prop:s0 tclass=file permissive=1
+2026-07-21 16:12:51.496  7899-7899  [DBGFACE/BgCamB             I  type=1400 audit(0.0:623): avc: denied { getattr } for path="/dev/__properties__/u:object_r:logpersistd_logging_prop:s0" dev="tmpfs" ino=14052 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:logpersistd_logging_prop:s0 tclass=file permissive=1
+2026-07-21 16:12:51.496  7899-7899  [DBGFACE/BgCamB             I  type=1400 audit(0.0:624): avc: denied { open } for path="/dev/__properties__/u:object_r:device_logging_prop:s0" dev="tmpfs" ino=14053 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:device_logging_prop:s0 tclass=file permissive=1
+2026-07-21 16:12:51.496  7899-7899  [DBGFACE/BgCamB             I  type=1400 audit(0.0:625): avc: denied { getattr } for path="/dev/__properties__/u:object_r:device_logging_prop:s0" dev="tmpfs" ino=14053 scontext=u:r:untrusted_app:s0:c512,c768 tcontext=u:object_r:device_logging_prop:s0 tclass=file permissive=1
+2026-07-21 16:12:51.621  7899-8211  [DBGFACE/footfallEng]       D  <initialize> done, result=true, paramPath=/storage/emulated/0/DexAI/model/nanodet-plus-20260618-op.param, binPath=/storage/emulated/0/DexAI/model/nanodet-plus-20260618-op.bin
+2026-07-21 16:12:52.166  7899-8211  [DBGFACE/footfallEng]       D  <process> [0] { left=209, right=478, top=231, bottom=639, score=0.8773269 }
+2026-07-21 16:12:52.170  7899-8211  [DBGFACE/footfallEng]       D  <detect> peopleCount=1, costTime=501
+2026-07-21 16:12:52.184  7899-8211  [DBGFACE]/FootfallMgr       D  <onBusinessMsgProcess> peopleCount=1
+2026-07-21 16:12:52.221  7899-8211  [DBGFACE]/FootfallDb        D  <insertRecord> 记录插入成功，ID: 89
+2026-07-21 16:13:07.397  7899-8211  [DBGFACE/footfallEng]       D  <imgSimilarity> similarity=0.6330546, costTime=92
+2026-07-21 16:13:07.548  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000000_curr_63.jpg, success
+2026-07-21 16:13:07.623  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000000_prev_63.jpg, success
+2026-07-21 16:13:08.121  7899-8211  [DBGFACE/footfallEng]       D  <process> [0] { left=205, right=478, top=227, bottom=639, score=0.8662121 }
+2026-07-21 16:13:08.125  7899-8211  [DBGFACE/footfallEng]       D  <detect> peopleCount=1, costTime=496
+2026-07-21 16:13:08.127  7899-8211  [DBGFACE]/FootfallMgr       D  <onBusinessMsgProcess> peopleCount=1
+2026-07-21 16:13:08.146  7899-8211  [DBGFACE]/FootfallDb        D  <insertRecord> 记录插入成功，ID: 90
+2026-07-21 16:13:23.260  7899-8211  [DBGFACE/footfallEng]       D  <imgSimilarity> similarity=0.0, costTime=33
+2026-07-21 16:13:23.307  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000001_curr_0.jpg, success
+2026-07-21 16:13:23.398  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000001_prev_0.jpg, success
+2026-07-21 16:13:23.946  7899-8211  [DBGFACE/footfallEng]       D  <process> [0] { left=264, right=479, top=220, bottom=639, score=0.79666173 }
+2026-07-21 16:13:23.947  7899-8211  [DBGFACE/footfallEng]       D  <detect> peopleCount=1, costTime=542
+2026-07-21 16:13:23.948  7899-8211  [DBGFACE]/FootfallMgr       D  <onBusinessMsgProcess> peopleCount=1
+2026-07-21 16:13:23.965  7899-8211  [DBGFACE]/FootfallDb        D  <insertRecord> 记录插入成功，ID: 91
+2026-07-21 16:13:39.075  7899-8211  [DBGFACE/footfallEng]       D  <imgSimilarity> similarity=0.0, costTime=26
+2026-07-21 16:13:39.137  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000002_curr_0.jpg, success
+2026-07-21 16:13:39.301  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000002_prev_0.jpg, success
+2026-07-21 16:13:39.709  7899-8211  [DBGFACE/footfallEng]       D  <process> [0] { left=206, right=478, top=226, bottom=639, score=0.8678372 }
+2026-07-21 16:13:39.716  7899-8211  [DBGFACE/footfallEng]       D  <detect> peopleCount=1, costTime=406
+2026-07-21 16:13:39.717  7899-8211  [DBGFACE]/FootfallMgr       D  <onBusinessMsgProcess> peopleCount=1
+2026-07-21 16:13:39.741  7899-8211  [DBGFACE]/FootfallDb        D  <insertRecord> 记录插入成功，ID: 92
+2026-07-21 16:13:54.872  7899-8211  [DBGFACE/footfallEng]       D  <imgSimilarity> similarity=0.60330474, costTime=30
+2026-07-21 16:13:55.004  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000003_curr_60.jpg, success
+2026-07-21 16:13:55.120  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000003_prev_60.jpg, success
+2026-07-21 16:13:55.528  7899-8211  [DBGFACE/footfallEng]       D  <process> [0] { left=211, right=478, top=225, bottom=639, score=0.8798567 }
+2026-07-21 16:13:55.531  7899-8211  [DBGFACE/footfallEng]       D  <detect> peopleCount=1, costTime=406
+2026-07-21 16:13:55.534  7899-8211  [DBGFACE]/FootfallMgr       D  <onBusinessMsgProcess> peopleCount=1
+2026-07-21 16:13:55.559  7899-8211  [DBGFACE]/FootfallDb        D  <insertRecord> 记录插入成功，ID: 93
+2026-07-21 16:14:10.736  7899-8211  [DBGFACE/footfallEng]       D  <imgSimilarity> similarity=0.0, costTime=36
+2026-07-21 16:14:10.862  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000004_curr_0.jpg, success
+2026-07-21 16:14:10.980  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000004_prev_0.jpg, success
+2026-07-21 16:14:11.445  7899-8211  [DBGFACE/footfallEng]       D  <process> [0] { left=205, right=477, top=222, bottom=638, score=0.8452056 }
+2026-07-21 16:14:11.449  7899-8211  [DBGFACE/footfallEng]       D  <detect> peopleCount=1, costTime=464
+2026-07-21 16:14:11.450  7899-8211  [DBGFACE]/FootfallMgr       D  <onBusinessMsgProcess> peopleCount=1
+2026-07-21 16:14:11.474  7899-8211  [DBGFACE]/FootfallDb        D  <insertRecord> 记录插入成功，ID: 94
+2026-07-21 16:14:26.637  7899-8211  [DBGFACE/footfallEng]       D  <imgSimilarity> similarity=0.0, costTime=45
+2026-07-21 16:14:26.763  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000005_curr_0.jpg, success
+2026-07-21 16:14:26.860  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000005_prev_0.jpg, success
+2026-07-21 16:14:27.257  7899-8211  [DBGFACE/footfallEng]       D  <process> [0] { left=263, right=478, top=225, bottom=639, score=0.79345274 }
+2026-07-21 16:14:27.258  7899-8211  [DBGFACE/footfallEng]       D  <detect> peopleCount=1, costTime=391
+2026-07-21 16:14:27.261  7899-8211  [DBGFACE]/FootfallMgr       D  <onBusinessMsgProcess> peopleCount=1
+2026-07-21 16:14:27.282  7899-8211  [DBGFACE]/FootfallDb        D  <insertRecord> 记录插入成功，ID: 95
+2026-07-21 16:14:42.437  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /storage/emulated/0/fetdir/img_dump/021100008_20260721161442_000000.jpg, success
+2026-07-21 16:14:42.482  7899-8211  [DBGFACE/footfallEng]       D  <imgSimilarity> similarity=0.0, costTime=43
+2026-07-21 16:14:42.558  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000006_curr_0.jpg, success
+2026-07-21 16:14:42.667  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000006_prev_0.jpg, success
+2026-07-21 16:14:43.248  7899-8211  [DBGFACE/footfallEng]       D  <process> [0] { left=267, right=479, top=221, bottom=639, score=0.77523726 }
+2026-07-21 16:14:43.250  7899-8211  [DBGFACE/footfallEng]       D  <detect> peopleCount=1, costTime=579
+2026-07-21 16:14:43.252  7899-8211  [DBGFACE]/FootfallMgr       D  <onBusinessMsgProcess> peopleCount=1
+2026-07-21 16:14:43.288  7899-8211  [DBGFACE]/FootfallDb        D  <insertRecord> 记录插入成功，ID: 96
+2026-07-21 16:14:58.407  7899-8211  [DBGFACE/footfallEng]       D  <imgSimilarity> similarity=0.0, costTime=37
+2026-07-21 16:14:58.612  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000007_curr_0.jpg, success
+2026-07-21 16:14:58.689  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000007_prev_0.jpg, success
+2026-07-21 16:14:59.113  7899-8211  [DBGFACE/footfallEng]       D  <process> [0] { left=213, right=479, top=226, bottom=639, score=0.8786785 }
+2026-07-21 16:14:59.114  7899-8211  [DBGFACE/footfallEng]       D  <detect> peopleCount=1, costTime=420
+2026-07-21 16:14:59.116  7899-8211  [DBGFACE]/FootfallMgr       D  <onBusinessMsgProcess> peopleCount=1
+2026-07-21 16:14:59.144  7899-8211  [DBGFACE]/FootfallDb        D  <insertRecord> 记录插入成功，ID: 97
+2026-07-21 16:15:11.770  7899-8033  [DBGFACE/FAConfig]          D  <isAI> faceFeatureEnable=true, footfallEnable=true
+2026-07-21 16:15:14.287  7899-8211  [DBGFACE/footfallEng]       D  <imgSimilarity> similarity=0.559397, costTime=43
+2026-07-21 16:15:14.365  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000008_curr_55.jpg, success
+2026-07-21 16:15:14.438  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000008_prev_55.jpg, success
+2026-07-21 16:15:15.058  7899-8211  [DBGFACE/footfallEng]       D  <process> [0] { left=214, right=478, top=221, bottom=639, score=0.86585414 }
+2026-07-21 16:15:15.060  7899-8211  [DBGFACE/footfallEng]       D  <detect> peopleCount=1, costTime=618
+2026-07-21 16:15:15.061  7899-8211  [DBGFACE]/FootfallMgr       D  <onBusinessMsgProcess> peopleCount=1
+2026-07-21 16:15:15.093  7899-8211  [DBGFACE]/FootfallDb        D  <insertRecord> 记录插入成功，ID: 98
+2026-07-21 16:15:30.179  7899-8211  [DBGFACE/footfallEng]       D  <imgSimilarity> similarity=0.0, costTime=34
+2026-07-21 16:15:30.244  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000009_curr_0.jpg, success
+2026-07-21 16:15:30.311  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000009_prev_0.jpg, success
+2026-07-21 16:15:30.886  7899-8211  [DBGFACE/footfallEng]       D  <process> [0] { left=262, right=478, top=222, bottom=639, score=0.76442677 }
+2026-07-21 16:15:30.888  7899-8211  [DBGFACE/footfallEng]       D  <detect> peopleCount=1, costTime=573
+2026-07-21 16:15:30.889  7899-8211  [DBGFACE]/FootfallMgr       D  <onBusinessMsgProcess> peopleCount=1
+2026-07-21 16:15:30.922  7899-8211  [DBGFACE]/FootfallDb        D  <insertRecord> 记录插入成功，ID: 99
+2026-07-21 16:15:46.094  7899-8211  [DBGFACE/footfallEng]       D  <imgSimilarity> similarity=0.0, costTime=44
+2026-07-21 16:15:46.174  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000010_curr_0.jpg, success
+2026-07-21 16:15:46.274  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000010_prev_0.jpg, success
+2026-07-21 16:15:46.769  7899-8211  [DBGFACE/footfallEng]       D  <process> [0] { left=211, right=479, top=223, bottom=639, score=0.8623048 }
+2026-07-21 16:15:46.770  7899-8211  [DBGFACE/footfallEng]       D  <detect> peopleCount=1, costTime=493
+2026-07-21 16:15:46.772  7899-8211  [DBGFACE]/FootfallMgr       D  <onBusinessMsgProcess> peopleCount=1
+2026-07-21 16:15:46.789  7899-8211  [DBGFACE]/FootfallDb        D  <insertRecord> 记录插入成功，ID: 100
+2026-07-21 16:16:02.034  7899-8211  [DBGFACE/footfallEng]       D  <imgSimilarity> similarity=0.51153535, costTime=31
+2026-07-21 16:16:02.105  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000011_curr_51.jpg, success
+2026-07-21 16:16:02.170  7899-8211  [DBGFACE]/FootfallMgr       D  <saveBgrToJpg> save to /sdcard/similarity/img_000011_prev_51.jpg, success
+2026-07-21 16:16:02.712  7899-8211  [DBGFACE/footfallEng]       D  <process> [0] { left=215, right=479, top=227, bottom=639, score=0.87119734 }
+2026-07-21 16:16:02.713  7899-8211  [DBGFACE/footfallEng]       D  <detect> peopleCount=1, costTime=539
+2026-07-21 16:16:02.714  7899-8211  [DBGFACE]/FootfallMgr       D  <onBusinessMsgProcess> peopleCount=1
+2026-07-21 16:16:02.737  7899-8211  [DBGFACE]/FootfallDb        D  <insertRecord> 记录插入成功，ID: 101
+---------------------------- PROCESS ENDED (7899) for package com.leomaster.biubiu ----------------------------

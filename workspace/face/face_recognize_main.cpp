@@ -7,15 +7,16 @@
  *   - 双图：1:1 余弦相似度比对，保存拼接对比图
  *   - 文件夹：所有图片两两比对，输出 pairs.csv + 拼接图
  *
- * 模型：det_500m-opt（含 5 点对齐） + w600k_mbf-opt
+ * 模型：det_500m-opt（含 5 点对齐） + w600k_mbf-opt 或 w600k_r50-opt
  * 比对阈值：余弦相似度 ≥ 0.4 判定 SAME
+ * mbf 与 r50 的特征不能交叉比对。
  *
  * 编译：make -j face_recognize_main
  *
  * 用法：
- *   ./face_recognize_main <图片>
- *   ./face_recognize_main <图片1> <图片2> [输出目录]
- *   ./face_recognize_main <文件夹> [输出目录]
+ *   ./face_recognize_main [--model mbf|r50] <图片>
+ *   ./face_recognize_main [--model mbf|r50] <图片1> <图片2> [输出目录]
+ *   ./face_recognize_main [--model mbf|r50] <文件夹> [输出目录]
  *
  * 输出：result_face_recognize/run_<时间戳>/（pairs.csv + 拼接 jpg）
  *
@@ -91,6 +92,53 @@ std::string basenameNoExt(const std::string &path)
     if (dot != std::string::npos)
         name = name.substr(0, dot);
     return name;
+}
+
+struct RecognizeCli
+{
+    FaceRecognizeVariant model = FaceRecognizeVariant::Mbf;
+    std::vector<std::string> args;
+};
+
+bool parseRecognizeCli(int argc, char **argv, RecognizeCli &cli)
+{
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string arg = argv[i];
+        if (arg == "--model")
+        {
+            if (i + 1 >= argc)
+            {
+                std::cerr << "--model 需要参数 mbf 或 r50\n";
+                return false;
+            }
+            const std::string value = argv[++i];
+            if (value == "mbf" || value == "w600k_mbf")
+                cli.model = FaceRecognizeVariant::Mbf;
+            else if (value == "r50" || value == "w600k_r50")
+                cli.model = FaceRecognizeVariant::R50;
+            else
+            {
+                std::cerr << "--model 仅支持 mbf 或 r50\n";
+                return false;
+            }
+        }
+        else if (arg == "--help" || arg == "-h")
+        {
+            return false;
+        }
+        else
+        {
+            cli.args.push_back(arg);
+        }
+    }
+    return !cli.args.empty();
+}
+
+std::string recognizeModelPath(FaceRecognizeVariant variant, const char *ext)
+{
+    std::string path = std::string(ALG_MODELS_DIR) + "/face/" + faceRecognizeModelStem(variant) + ext;
+    return path;
 }
 
 std::string makeRunTimestamp()
@@ -448,16 +496,27 @@ int runFolderPairwise(const std::vector<std::string> &image_paths, FaceDetectScr
 
 int main(int argc, char **argv)
 {
-    if (argc < 2)
+    RecognizeCli cli;
+    if (!parseRecognizeCli(argc, argv, cli))
     {
-        std::cerr << "用法: " << argv[0] << " <图片或文件夹> [图片2] [输出目录]\n"
+        std::cerr << "用法: " << argv[0] << " [--model mbf|r50] <图片或文件夹> [图片2] [输出目录]\n"
                   << "  检测模型: models/face/det_500m-opt.param(.bin)（含 5 点对齐点）\n"
-                  << "  识别模型: models/face/w600k_mbf-opt.param(.bin)\n"
+                  << "  识别模型: --model mbf  models/face/w600k_mbf-opt.param(.bin)（默认）\n"
+                  << "            --model r50  models/face/w600k_r50-opt.param(.bin)\n"
+                  << "  mbf 与 r50 特征不能交叉比对，demo 阈值仍为 0.4\n"
                   << "  单图: 打印最大人脸特征\n"
                   << "  文件夹: 两两比对（含自身），保存拼接图 + pairs.csv\n"
                   << "  双图: 1:1 比对 + 拼接结果图（默认 result_face_recognize/）\n";
         return 1;
     }
+
+    const std::string &input1 = cli.args[0];
+    const bool has_second = cli.args.size() >= 2;
+    const std::string input2 = has_second ? cli.args[1] : std::string();
+    const std::string input3 = cli.args.size() >= 3 ? cli.args[2] : std::string();
+    const char *model_name = faceRecognizeVariantName(cli.model);
+    const std::string rec_param = recognizeModelPath(cli.model, ".param");
+    const std::string rec_bin = recognizeModelPath(cli.model, ".bin");
 
     const double tick_freq = cv::getTickFrequency();
 
@@ -472,17 +531,17 @@ int main(int argc, char **argv)
 
     const int64_t rec_load_start = cv::getTickCount();
     FaceRecognizeMbf recognizer;
-    if (recognizer.loadModel(ALG_MODELS_DIR "/face/w600k_mbf-opt.param",
-                             ALG_MODELS_DIR "/face/w600k_mbf-opt.bin") != 0)
+    if (recognizer.loadModel(rec_param.c_str(), rec_bin.c_str()) != 0)
     {
-        std::cerr << "加载 w600k_mbf 失败\n";
+        std::cerr << "加载 " << model_name << " 失败: " << rec_param << "\n";
         return 1;
     }
     const double rec_load_ms = (cv::getTickCount() - rec_load_start) * 1000.0 / tick_freq;
 
     std::cout << std::fixed << std::setprecision(2);
+    std::cout << "识别模型: " << model_name << std::endl;
     std::cout << "det_500m 加载耗时: " << det_load_ms << " ms" << std::endl;
-    std::cout << "w600k_mbf 加载耗时: " << rec_load_ms << " ms" << std::endl;
+    std::cout << model_name << " 加载耗时: " << rec_load_ms << " ms" << std::endl;
 
     const auto runWarmup = [&](const std::string &image_path) {
         cv::Mat warm = cv::imread(image_path);
@@ -503,12 +562,12 @@ int main(int argc, char **argv)
 
     const std::string default_output = "result_face_recognize";
 
-    if (argc >= 3 && isRegularFile(argv[2]))
+    if (has_second && isRegularFile(input2))
     {
-        runWarmup(argv[1]);
+        runWarmup(input1);
         const int64_t pair_start = cv::getTickCount();
-        cv::Mat img1 = cv::imread(argv[1]);
-        cv::Mat img2 = cv::imread(argv[2]);
+        cv::Mat img1 = cv::imread(input1);
+        cv::Mat img2 = cv::imread(input2);
         if (img1.empty() || img2.empty())
         {
             std::cerr << "无法读取输入图片\n";
@@ -525,8 +584,8 @@ int main(int argc, char **argv)
         const float sim = FaceRecognizeMbf::cosineSimilarity(result.feat1, result.feat2);
         const double pair_ms = (cv::getTickCount() - pair_start) * 1000.0 / tick_freq;
 
-        std::cout << argv[1] << " -> " << result.boxes1.size() << " 张人脸" << std::endl;
-        std::cout << argv[2] << " -> " << result.boxes2.size() << " 张人脸" << std::endl;
+        std::cout << input1 << " -> " << result.boxes1.size() << " 张人脸" << std::endl;
+        std::cout << input2 << " -> " << result.boxes2.size() << " 张人脸" << std::endl;
         std::cout << "余弦相似度: " << std::setprecision(4) << sim << " | total " << std::setprecision(2)
                   << pair_ms << " ms" << std::endl;
 
@@ -536,16 +595,16 @@ int main(int argc, char **argv)
         drawRecognizeFaces(vis2, result.boxes2, result.selected2);
 
         const cv::Mat canvas = buildCompareCanvas(
-            vis1, vis2, basenameNoExt(argv[1]), basenameNoExt(argv[2]), sim,
+            vis1, vis2, basenameNoExt(input1), basenameNoExt(input2), sim,
             static_cast<int>(result.boxes1.size()), static_cast<int>(result.boxes2.size()),
             result.selected1->score, result.selected2->score, pair_ms);
 
-        const std::string output_dir = (argc >= 4) ? argv[3] : default_output;
+        const std::string output_dir = input3.empty() ? default_output : input3;
         ensureDirectory(output_dir);
         const std::string run_dir = output_dir + "/run_" + makeRunTimestamp();
         ensureDirectory(run_dir);
-        const std::string out_path = run_dir + "/" + basenameNoExt(argv[1]) + "_vs_" +
-                                     basenameNoExt(argv[2]) + "_recognize.jpg";
+        const std::string out_path = run_dir + "/" + basenameNoExt(input1) + "_vs_" +
+                                     basenameNoExt(input2) + "_recognize.jpg";
         if (!cv::imwrite(out_path, canvas))
         {
             std::cerr << "保存失败: " << out_path << std::endl;
@@ -557,14 +616,14 @@ int main(int argc, char **argv)
     }
 
     std::vector<std::string> image_paths;
-    collectImagePaths(argv[1], image_paths);
+    collectImagePaths(input1, image_paths);
     if (image_paths.empty())
     {
-        std::cerr << "未找到图片: " << argv[1] << std::endl;
+        std::cerr << "未找到图片: " << input1 << std::endl;
         return 1;
     }
 
-    if (isDirectory(argv[1]))
+    if (isDirectory(input1))
     {
         for (const auto &image_path : image_paths)
         {
@@ -575,7 +634,7 @@ int main(int argc, char **argv)
                 break;
             }
         }
-        const std::string output_dir = (argc >= 3) ? argv[2] : default_output;
+        const std::string output_dir = input2.empty() ? default_output : input2;
         return runFolderPairwise(image_paths, detector, recognizer, output_dir, tick_freq);
     }
 

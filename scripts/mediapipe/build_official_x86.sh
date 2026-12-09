@@ -31,12 +31,12 @@ fi
 if [[ ! -f /usr/include/opencv4/opencv2/opencv.hpp ]]; then
     echo "未检测到 apt OpenCV 头文件，请先安装："
     echo "  sudo apt-get install -y libopencv-core-dev libopencv-imgproc-dev libopencv-video-dev libopencv-imgcodecs-dev libopencv-videoio-dev libopencv-contrib-dev"
-    echo "并确认 third_party/opencv_linux.BUILD 已配置 include/opencv4/，见 docs/README_mediapipe_official.md 步骤 4"
+    echo "并确认 third_party/opencv_linux.BUILD 已配置 include/opencv4/，见 docs/mediapipe/README.md 步骤 4"
     exit 1
 fi
 
 if grep -q '#"include/opencv4/opencv2' third_party/opencv_linux.BUILD 2>/dev/null; then
-    echo "opencv_linux.BUILD 中 OpenCV 4 头文件仍被注释，请先按 docs/README_mediapipe_official.md 步骤 4.3 修改"
+    echo "opencv_linux.BUILD 中 OpenCV 4 头文件仍被注释，请先按 docs/mediapipe/README.md 步骤 4.3 修改"
     exit 1
 fi
 

@@ -78,3 +78,48 @@ input_*/
 demo_dataset/
 demo_dataset-*/
 demo_dataset_*/
+
+# Results, datasets, weights
+/result/
+/result_*/
+/weights/
+.__convert_external_data.bin
+
+# Images and video
+*.png
+*.jpg
+*.jpeg
+*.bmp
+*.gif
+*.webp
+*.tif
+*.tiff
+*.ppm
+*.pgm
+*.mp4
+*.avi
+*.mov
+*.mkv
+
+# Spreadsheets and Python cache
+*.xlsx
+*.xls
+__pycache__/
+*.pyc
+*.pyo
+
+# Third-party build trees and local upstream-git backups
+*_build/
+.git-backups/
+
+# Local agent / editor metadata
+.agents/
+.claude/
+.codex/
+
+# Bazel / Gradle outputs
+bazel-bin/
+bazel-out/
+bazel-mediapipe/
+bazel-testlogs/
+.gradle/

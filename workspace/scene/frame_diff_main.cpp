@@ -45,9 +45,27 @@ bool isDirectory(const std::string &path)
     return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 }
 
-void ensureDirectory(const std::string &dir)
+/** 递归创建目录（mkdir -p），已存在则成功 */
+bool ensureDirectory(const std::string &dir)
 {
-    mkdir(dir.c_str(), 0755);
+    if (dir.empty() || dir == "." || dir == "/")
+        return true;
+    if (isDirectory(dir))
+        return true;
+
+    std::string parent = dir;
+    while (!parent.empty() && (parent.back() == '/' || parent.back() == '\\'))
+        parent.pop_back();
+    const size_t slash = parent.find_last_of("/\\");
+    if (slash != std::string::npos)
+    {
+        if (!ensureDirectory(parent.substr(0, slash)))
+            return false;
+    }
+
+    if (mkdir(dir.c_str(), 0755) != 0 && !isDirectory(dir))
+        return false;
+    return true;
 }
 
 void collectImagePathsImpl(const std::string &dir, std::vector<std::string> &paths)
@@ -183,16 +201,20 @@ struct MotionOutputDirs
 MotionOutputDirs prepareMotionOutputDirs(const std::string &output_root)
 {
     std::string root = output_root;
-    if (root.back() == '/')
+    if (!root.empty() && root.back() == '/')
         root.pop_back();
 
     MotionOutputDirs dirs;
     dirs.root = root + "/run_" + makeRunTimestamp();
     dirs.motion = dirs.root + "/motion";
     dirs.no_motion = dirs.root + "/no_motion";
-    ensureDirectory(dirs.root.c_str());
-    ensureDirectory(dirs.motion.c_str());
-    ensureDirectory(dirs.no_motion.c_str());
+    if (!ensureDirectory(dirs.root) || !ensureDirectory(dirs.motion) || !ensureDirectory(dirs.no_motion))
+    {
+        std::cerr << "创建输出目录失败: " << dirs.root << std::endl;
+        dirs.root.clear();
+        dirs.motion.clear();
+        dirs.no_motion.clear();
+    }
     return dirs;
 }
 
@@ -533,6 +555,8 @@ int main(int argc, char **argv)
                 output_root = argv[3];
             }
             const MotionOutputDirs dirs = prepareMotionOutputDirs(output_root);
+            if (dirs.root.empty())
+                return 1;
             return runOnTwoImages(fd, argv[1], argv[2], dirs);
         }
     }
@@ -554,6 +578,8 @@ int main(int argc, char **argv)
     }
 
     const MotionOutputDirs dirs = prepareMotionOutputDirs(output_root);
+    if (dirs.root.empty())
+        return 1;
 
     std::cout << "帧差参数: threshold=" << fd.getThreshold()
               << " motion_ratio=" << fd.getMotionRatioThreshold()
